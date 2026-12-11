@@ -13,6 +13,142 @@ let server, store, dataDir, base, targetServer, targetBase;
 const sharedMessages=[];
 const executablePath = process.env.TRACE_CHROMIUM_EXECUTABLE;
 const launchOptions = { headless: true, ...(executablePath ? { executablePath } : {}) };
+
+test('批量删除所选记录与历史组：取消、修订冲突、共用附件和空态', async () => {
+  const browser = await chromium.launch(launchOptions), page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(targetBase); const picture = (await page.screenshot()).toString('base64');
+    const retainedGroup = store.createSession({ title: '保留的历史组' }), extraGroup = store.createSession({ title: '待删除的历史组' });
+    const s = store.createSession({ title: '批量删除（合成验证）' }), sid = s.session.id;
+    const shared = store.addEvidence(sid, { mimeType: 'image/png', base64: picture });
+    const unique = store.addEvidence(sid, { mimeType: 'image/png', base64: picture });
+    const first = store.markIssue(sid, { comment: '保存没有结果', evidenceIds: [shared.id] });
+    const second = store.relateIssue(sid, first.id, { action: 'split', title: '重复点击保存' });
+    const retained = store.relateIssue(sid, first.id, { action: 'split', title: '保留的记录' });
+    store.markIssue(sid, { issueId: second.id, comment: '另一张截图', evidenceIds: [unique.id] });
+    await page.goto(base); await expect(page.locator('#session-title')).toHaveText(s.session.title);
+    const remove = page.locator('#delete-selected'); await expect(remove).toBeDisabled();
+    await page.getByRole('checkbox', { name: '选择问题：保存没有结果', exact: true }).check();
+    await page.getByRole('checkbox', { name: '选择问题：重复点击保存', exact: true }).check();
+    await expect(page.locator('#select-all')).toHaveJSProperty('indeterminate', true);
+    await expect(remove).toBeEnabled(); await expect(remove).toHaveCSS('color', 'rgb(255, 115, 115)');
+    await page.screenshot({ path: path.join(dataDir, '批量删除-记录.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: path.join(dataDir, '批量删除-窄屏.png'), fullPage: true });
+    page.once('dialog', dialog => dialog.dismiss()); await remove.click(); await expect(page.locator('.issue-row')).toHaveCount(3);
+    store.updateIssue(sid, first.id, { revision: 1, actual: '其他窗口已修改' });
+    page.once('dialog', dialog => dialog.accept()); await remove.click(); await expect(page.locator('#notice')).toContainText('已被修改');
+    expect(store.getSession(sid).issues).toHaveLength(3); expect(fs.existsSync(path.join(dataDir, unique.path))).toBe(true);
+    await refreshWorkbench(page); await expect(page.locator('#selection-count')).toHaveText('已选 2 个');
+    page.once('dialog', async dialog => { expect(dialog.message()).toContain('2 条记录'); await dialog.accept(); });
+    await remove.click(); await expect(page.locator('.issue-row')).toHaveCount(1); await expect(remove).toBeDisabled();
+    expect(store.getSession(sid).issues.map(i => i.id)).toEqual([retained.id]);
+    expect(fs.existsSync(path.join(dataDir, shared.path))).toBe(true); expect(fs.existsSync(path.join(dataDir, unique.path))).toBe(false);
+    await page.reload(); await expect(page.locator('.issue-row')).toHaveCount(1);
+    await page.locator('#history-toggle').click();
+    const historyRemove = page.locator('#delete-selected-sessions'); await expect(historyRemove).toBeDisabled();
+    await page.locator('#history-select-all').check(); await expect(page.locator('#history-selection-count')).toHaveText('已选 3 组');
+    await page.getByRole('checkbox', { name: '选择历史组：' + retainedGroup.session.title, exact: true }).uncheck();
+    await expect(page.locator('#history-select-all')).toHaveJSProperty('indeterminate', true);
+    await expect(historyRemove).toHaveCSS('color', 'rgb(255, 115, 115)');
+    await page.screenshot({ path: path.join(dataDir, '批量删除-历史.png'), fullPage: true });
+    page.once('dialog', dialog => dialog.dismiss()); await historyRemove.click(); await expect(page.locator('.session-row')).toHaveCount(3);
+    page.once('dialog', async dialog => { expect(dialog.message()).toContain('2 组历史记录'); await dialog.accept(); });
+    await historyRemove.click(); await expect(page.locator('.session-row')).toHaveCount(1); await expect(historyRemove).toBeDisabled();
+    await expect(page.locator('#session-title')).toHaveText(retainedGroup.session.title);
+    expect(store.listSessions().map(s => s.id)).toEqual([retainedGroup.session.id]);
+    expect(fs.existsSync(path.join(dataDir, shared.path))).toBe(false);
+    await page.locator('#history-select-all').check(); page.once('dialog', dialog => dialog.accept()); await historyRemove.click();
+    await expect(page.locator('.session-row')).toHaveCount(0); await page.locator('#history-close').click();
+    await expect(page.locator('#empty')).toBeVisible(); await page.reload(); await expect(page.locator('#empty')).toBeVisible();
+    expect(new Store(dataDir).listSessions()).toHaveLength(0); expect(errors).toEqual([]);
+    fs.writeFileSync(path.join(dataDir, '批量删除验收.json'), JSON.stringify({ 合成数据目录: dataDir, 浏览器错误: errors, 结果: '通过' }, null, 2));
+  } finally { await browser.close(); }
+});
+
+test('红色独立删除：附件、共用记录、历史整组与删除取消', async () => {
+  const browser = await chromium.launch(launchOptions), page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(targetBase);
+    const picture = (await page.screenshot()).toString('base64');
+    const other = store.createSession({ title: '保留组（合成验证）' });
+    const s = store.createSession({ title: '删除功能（合成验证）' }), sid = s.session.id;
+    const image = store.addEvidence(sid, { mimeType: 'image/png', base64: picture });
+    const sharedImage = store.addEvidence(sid, { mimeType: 'image/png', base64: picture });
+    const audio = store.addEvidence(sid, { mimeType: 'audio/webm', base64: Buffer.from('合成语音，仅验删除').toString('base64') });
+    const video = store.addEvidence(sid, { mimeType: 'video/webm', base64: Buffer.from('合成录像，仅验删除').toString('base64') });
+    const issue = store.markIssue(sid, { comment: '保存后没有显示结果', evidenceIds: [image.id, sharedImage.id, audio.id, video.id] });
+    const copy = store.relateIssue(sid, issue.id, { action: 'split', title: '共用截图的另一条记录' });
+    await page.goto(base); await expect(page.locator('#session-title')).toHaveText(s.session.title);
+    await expect(page.locator('#issue-detail .delete-button')).toHaveCount(5);
+    await expect(page.getByRole('button', { name: '删除记录', exact: true })).toHaveCSS('color', 'rgb(255, 115, 115)');
+    const firstCard = page.locator(`[data-evidence-id="${image.id}"]`), removeImage = firstCard.getByRole('button', { name: '删除图片' });
+    await expect(removeImage).toHaveCSS('color', 'rgb(255, 115, 115)');
+    await page.screenshot({ path: path.join(dataDir, '删除按钮-桌面.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.getByRole('button', { name: '删除记录', exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(dataDir, '删除按钮-窄屏.png'), fullPage: true });
+    page.once('dialog', dialog => dialog.dismiss()); await removeImage.click();
+    await expect(firstCard).toBeVisible(); expect(store.getSession(sid).evidence).toHaveLength(4);
+    page.once('dialog', async dialog => { expect(dialog.message()).toContain('2 条记录共用'); await dialog.accept(); });
+    await removeImage.click(); await expect(firstCard).toHaveCount(0);
+    expect(store.getSession(sid).issues.every(i => !i.evidenceIds.includes(image.id))).toBe(true);
+    const removeVideo = page.locator(`[data-evidence-id="${video.id}"]`).getByRole('button', { name: '删除录像' });
+    page.once('dialog', dialog => dialog.accept()); await removeVideo.click(); await expect(removeVideo).toHaveCount(0);
+    await openMore(page); await page.locator('[data-tab=media]').click();
+    const removeAudio = page.locator('#media-library').getByRole('button', { name: '删除语音' });
+    await expect(removeAudio).toHaveCSS('color', 'rgb(255, 115, 115)');
+    page.once('dialog', dialog => dialog.accept()); await removeAudio.click(); await expect(page.locator('.media-row')).toHaveCount(0);
+    await page.locator('[data-tab=issues]').click();
+    await page.locator('#issue-detail [name=actual]').fill('未保存备注');
+    await page.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(page.locator('#notice')).toContainText('请先保存备注');
+    await page.getByRole('button', { name: '保存备注', exact: true }).click();
+    await expect(page.locator('.note-save-state')).toHaveText('已保存在本机');
+    page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(page.locator('.issue-row')).toHaveCount(2);
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(page.locator('.issue-row')).toHaveCount(1);
+    expect(store.getSession(sid).issues[0].id).toBe(copy.id);
+    expect(store.readEvidence(sid, sharedImage.id).bytes.length).toBeGreaterThan(0);
+    const document = page.waitForEvent('download'); await page.locator('#export-document').click();
+    const downloaded = await document, downloadedPath = await downloaded.path();
+    expect(fs.readFileSync(downloadedPath, 'utf8')).not.toContain(image.id);
+    await page.reload(); await expect(page.locator('#issue-detail .evidence-card')).toHaveCount(1);
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: '删除记录', exact: true }).click();
+    await expect(page.locator('.record-empty')).toBeVisible();
+    expect(store.getSession(sid).observations).toHaveLength(0); expect(store.getSession(sid).evidence).toHaveLength(0);
+    await page.locator('#history-toggle').click();
+    const group = page.locator(`.session-row[data-session-id="${sid}"]`);
+    await expect(group.getByRole('button', { name: '删除整组：' + s.session.title })).toHaveCSS('color', 'rgb(255, 115, 115)');
+    await page.screenshot({ path: path.join(dataDir, '删除按钮-历史.png'), fullPage: true });
+    page.once('dialog', dialog => dialog.accept()); await group.getByRole('button', { name: '删除整组：' + s.session.title }).click();
+    await expect(group).toHaveCount(0); await expect(page.locator('#session-title')).toHaveText(other.session.title);
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: '删除整组：' + other.session.title }).click();
+    await expect(page.locator('.session-row')).toHaveCount(0); await page.locator('#history-close').click();
+    await expect(page.locator('#empty')).toBeVisible(); await expect(page.locator('#export-document')).toBeDisabled();
+    await page.reload(); await expect(page.locator('#empty')).toBeVisible();
+    expect(errors).toEqual([]);
+    fs.writeFileSync(path.join(dataDir, '删除功能验收.json'), JSON.stringify({ 合成数据目录: dataDir, 浏览器错误: errors, 剩余会话: new Store(dataDir).listSessions().length, 结果: '通过' }, null, 2));
+  } finally { await browser.close(); }
+});
+
+async function openMore(page) {
+  if (await page.locator('.capture-settings').evaluate(e => e.open)) await page.keyboard.press('Escape');
+  if (!await page.locator('.advanced-tabs').evaluate(e => e.open)) await page.locator('.advanced-tabs > summary').click();
+}
+async function openRecordTools(page) { await openMore(page); await page.locator('#record-tools-open').click(); }
+async function editIssueDetails(page) {
+  await page.locator('.detail-menu > summary').click(); await page.getByRole('button', { name: '编辑详细信息', exact: true }).click();
+}
+async function refreshWorkbench(page) {
+  await page.locator('#history-toggle').click(); await page.locator('#refresh').click(); await page.locator('#history-close').click();
+}
+
 test.beforeAll(async () => {
   dataDir = testDirectory(); ({ server, store } = createApplication({ dataDir, aiConfig: {}, shareOptions:{deliver:async(config,target,pkg)=>{sharedMessages.push({target,bytes:pkg.bytes});return [{step:'隔离模拟传输',status:'accepted'}];}} }));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${server.address().port}`;
@@ -29,17 +165,18 @@ test('工作台真实操作、恶意文本、编辑导出、任务及窄屏键�
   const page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
   try {
     await page.goto(base); await expect(page.locator('#connection-state')).toContainText('已连接');
-    await page.getByText('语音与扩展设置（可选）',{exact:true}).click();
+    await page.locator('.capture-settings > summary').click();
     const shortcutPanel = page.getByRole('region', { name: '网页小窗与快捷键' });
     await expect(shortcutPanel).toContainText('扩展未连接'); await expect(shortcutPanel.getByRole('button', { name: '显示小窗', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape'); await expect(shortcutPanel).toBeHidden();
     await page.locator('#empty-create').click(); await expect(page.locator('#create-panel')).toBeVisible();
     await page.locator('#create-form [name=title]').fill('工作台完整流程验证（合成数据）');
     await page.locator('#create-form [name=site]').fill(targetBase);
     await page.locator('#create-form button').click(); await expect(page.locator('#session-view')).toBeVisible();
     const sid = Object.values(store.state.sessions).at(-1).session.id;
-    await page.locator('#mark-comment').fill('<img src=x onerror="window.__injected=1"> 合成观察：保存后列表没有记录');
+    await openRecordTools(page); await page.locator('#mark-comment').fill('<img src=x onerror="window.__injected=1"> 合成观察：保存后列表没有记录');
     await page.locator('#mark-form button').click(); await expect(page.locator('.edit-form [name=actual]')).toBeVisible();
-    await page.getByText('更多问题信息（选填）',{exact:true}).click();
+    await editIssueDetails(page);
     await expect(page.locator('#issue-detail img')).toHaveCount(0); expect(await page.evaluate(() => window.__injected)).toBeUndefined();
     await page.locator('.edit-form [name=title]').fill('保存后列表没有记录（合成验证）');
     await page.locator('.edit-form [name=steps]').fill('填写客户名称\n点击保存\n查看列表');
@@ -48,15 +185,15 @@ test('工作台真实操作、恶意文本、编辑导出、任务及窄屏键�
     await page.locator('.edit-form [name=acceptanceCriteria]').fill('保存后显示新记录');
     await page.locator('.edit-form [name=confirmationStatus]').selectOption('已确认缺陷');
     await page.locator('.edit-form button').first().click(); await expect(page.locator('#notice')).toContainText('已保存');
-    await page.getByText('更多问题信息（选填）',{exact:true}).click();
+    await editIssueDetails(page);
     await page.locator('#select-all').check();
     await page.locator('.edit-form [name=questions]').fill('很长的待核实说明'.repeat(600));
     await page.locator('.edit-form button').first().click(); await expect(page.locator('.edit-form [name=questions]')).toHaveValue('很长的待核实说明'.repeat(600));
-    const downloadPromise = page.waitForEvent('download'); await page.locator('#export').click();
+    const downloadPromise = page.waitForEvent('download'); await page.locator('.export-options > summary').click(); await page.locator('#export').click();
     const download = await downloadPromise; await download.saveAs(path.join(dataDir, '工作台真实下载.zip'));
     expect(fs.statSync(path.join(dataDir, '工作台真实下载.zip')).size).toBeGreaterThan(200);
-    await page.getByText('交给 MCP Agent（可选）',{exact:true}).click();await page.locator('#handoff').click(); await expect(page.locator('#tasks')).toContainText('待领取');
-    await page.getByText('高级功能',{exact:true}).click();
+    await openRecordTools(page); await page.getByText('MCP 任务',{exact:true}).click();await page.locator('#handoff').click(); await expect(page.locator('#tasks')).toContainText('待领取');
+    await openMore(page);
     await page.locator('[data-tab=context]').click();
     await page.locator('#context-form [name=appVersion]').fill('合成版本');
     await page.locator('#context-form [name=repository]').fill('/合成/源码仓库');
@@ -66,7 +203,7 @@ test('工作台真实操作、恶意文本、编辑导出、任务及窄屏键�
     await page.locator('#context-form button').click(); await expect(page.locator('.case-row')).toHaveCount(2);
     await page.locator('.case-row select').first().selectOption('通过');
     await page.locator('[data-tab=issues]').click();
-    await page.getByText('更多问题信息（选填）',{exact:true}).click();
+    await editIssueDetails(page);
     await page.locator('.edit-form [name=questions]').fill('需核对列表筛选条件'); await page.locator('.edit-form button').first().click();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -74,7 +211,7 @@ test('工作台真实操作、恶意文本、编辑导出、任务及窄屏键�
     await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
     await page.screenshot({ path: path.join(dataDir, '工作台窄屏.png'), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 960 }); await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({ path: path.join(dataDir, '工作台桌面.png'), fullPage: true });
-    await page.locator('#session-stop').click(); await expect(page.locator('#session-status')).toContainText('已结束');
+    await openMore(page); await page.locator('#session-stop').click(); await expect(page.locator('#session-status')).toContainText('已结束');
     await page.reload(); await expect(page.locator('#session-status')).toContainText('已结束');
     expect(new Store(dataDir).getSession(sid).issues[0].confirmationStatus).toBe('已确认缺陷');
     expect(errors).toEqual([]);
@@ -109,7 +246,7 @@ test('真实MV3扩展：配对、点击输入导航、截图标记、暂停、�
     const workbench = await context.newPage(); await workbench.goto(base);
     await expect(workbench.locator('#session-title')).toContainText('扩展真实采集');
     await workbench.locator('.evidence-tile').first().click(); await expect(workbench.locator('#evidence-dialog')).toBeVisible();
-    await workbench.locator('#add-rectangle').click(); await workbench.locator('#save-annotations').click();
+    await workbench.getByText('手动输入坐标', {exact: true}).click(); await workbench.locator('#add-rectangle').click(); await workbench.locator('#save-annotations').click();
     expect(Object.values(store.getSession(sid).issues[0].annotations)[0]).toHaveLength(1);
     await workbench.goto('about:blank');
     await popup.locator('#pause').click(); await expect(popup.locator('#status')).toContainText('已暂停');
@@ -128,9 +265,9 @@ test('真实MV3扩展：配对、点击输入导航、截图标记、暂停、�
     fs.writeFileSync(path.join(dataDir, '扩展重启后导出.zip'), exportSession(recovered, sid, [recovered.getSession(sid).issues[0].id]).bytes);
     await workbench.goto(base);
     await expect(workbench.locator('.edit-form')).toBeVisible();
-    await workbench.getByText('更多问题信息（选填）',{exact:true}).click();
+    await editIssueDetails(workbench);
     await workbench.locator('.edit-form [name=confirmationStatus]').selectOption('已确认缺陷'); await workbench.locator('.edit-form button').first().click();
-    await workbench.locator('#select-all').check();await workbench.getByText('交给 MCP Agent（可选）',{exact:true}).click(); await workbench.locator('#handoff').click(); await expect(workbench.locator('#tasks')).toContainText('待领取');
+    await workbench.locator('#select-all').check();await openRecordTools(workbench); await workbench.getByText('MCP 任务',{exact:true}).click(); await workbench.locator('#handoff').click(); await expect(workbench.locator('#tasks')).toContainText('待领取');
     fs.writeFileSync(path.join(dataDir, 'connection.json'), JSON.stringify({ token: store.state.token, baseUrl: base }), { mode: 0o600 });
     const client = new Client({ name: '扩展到MCP集成验证', version: '0.1.0' });
     try {
@@ -142,7 +279,7 @@ test('真实MV3扩展：配对、点击输入导航、截图标记、暂停、�
       expect((await call('claim_task', { taskId: tasks[0].id, claimant: '重复领取验证' })).isError).toBe(true);
       expect((await call('report_task_result', { taskId: tasks[0].id, claimToken: claimed.claimToken, reproduced: true, summary: '合成处理报告，不代表真实缺陷修复', codeReference: '合成验证页；未修改业务仓库', verification: '验证真实扩展证据与官方MCP协议', remaining: '人工回归确认' })).isError).toBeUndefined();
     } finally { await client.close(); }
-    await workbench.locator('[data-tab=issues]').click(); await workbench.locator('#refresh').click();
+    await workbench.locator('[data-tab=issues]').click(); await refreshWorkbench(workbench);
     await expect(workbench.locator('.detail-meta')).toContainText('待回归');
     await workbench.locator('[name=note]').fill('人工回归操作的合成验证'); await workbench.locator('[name=passed]').selectOption('true');
     await workbench.getByRole('button', { name: '记录回归结果' }).click(); await expect(workbench.locator('.detail-meta')).toContainText('已关闭');
@@ -181,14 +318,14 @@ test('页内小窗直接标记、控制和失败重试，截图不含小窗且�
     await popup.close();
     expect(await panel.textContent()).not.toContain(store.state.token);
     await target.screenshot({ path: path.join(dataDir, '被测网页小窗.png') });
-    const markBounds = await panel.getByRole('button', { name: '标记问题', exact: true }).boundingBox();
-    await panel.getByRole('button', { name: '标记问题', exact: true }).click();
+    const markBounds = await panel.getByRole('button', { name: '页面截图', exact: true }).boundingBox();
+    await panel.getByRole('button', { name: '页面截图', exact: true }).click();
     const comment = panel.getByRole('textbox', { name: '备注' }); await expect(comment).toBeVisible();
     await expect(panel.getByRole('status')).toContainText('截图已保存');
     await comment.fill('在被测网页直接留下的观察（合成验证）');
     await target.screenshot({ path: path.join(dataDir, '被测网页标记评论.png') });
-    await panel.getByRole('button', { name: '保存标记', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText('标记已保存');
+    await panel.getByRole('button', { name: '保存备注', exact: true }).click();
+    await expect(panel.getByRole('status')).toContainText('已保存');
     let session = store.getSession(sid); expect(session.issues).toHaveLength(1); expect(session.issues[0].actual).toBe('在被测网页直接留下的观察（合成验证）');
     const screenshot = store.readEvidence(sid, session.issues[0].evidenceIds[0]).bytes.toString('base64');
     const pixel = await target.evaluate(async ({ base64, point }) => {
@@ -198,17 +335,17 @@ test('页内小窗直接标记、控制和失败重试，截图不含小窗且�
     }, { base64: screenshot, point: { x: Math.floor(markBounds.x + markBounds.width / 2), y: Math.floor(markBounds.y + markBounds.height / 2) } });
     expect(pixel.slice(0, 3).every(value => value > 245)).toBe(true);
     expect(session.events.some(e => e.type === 'input')).toBe(false);
-    expect(session.events.some(e => e.data.label === '标记问题')).toBe(false);
+    expect(session.events.some(e => e.data.label === '页面截图')).toBe(false);
     await panel.getByRole('button', { name: '暂停记录', exact: true }).click(); await expect.poll(() => store.getSession(sid).status).toBe('paused');
     const count = store.getSession(sid).events.length; await target.locator('#save').click(); expect(store.getSession(sid).events).toHaveLength(count);
     await panel.getByRole('button', { name: '继续记录', exact: true }).click(); await expect.poll(() => store.getSession(sid).status).toBe('recording');
     await target.reload(); await expect(panel).toBeVisible(); await expect(panel).toHaveCount(1);
     await panel.getByRole('button', { name: '收起小窗', exact: true }).click(); await expect(panel).toBeHidden();
     await target.getByRole('button', { name: '展开测试留痕小窗' }).click(); await expect(panel).toBeVisible();
-    await panel.getByRole('button', { name: '标记问题', exact: true }).click(); await expect(comment).toBeVisible();
+    await panel.getByRole('button', { name: '页面截图', exact: true }).click(); await expect(comment).toBeVisible();
     await comment.fill('保存断连后保留的评论（合成验证）');
     await worker.evaluate(async () => { const { trace } = await chrome.storage.local.get('trace'); trace.baseUrl = 'http://127.0.0.1:1'; await chrome.storage.local.set({ trace }); });
-    await panel.getByRole('button', { name: '保存标记', exact: true }).click(); await expect(panel.getByRole('alert')).toContainText('失败');
+    await panel.getByRole('button', { name: '保存备注', exact: true }).click(); await expect(panel.getByRole('alert')).toContainText('失败');
     await expect(comment).toHaveValue('保存断连后保留的评论（合成验证）'); expect(store.getSession(sid).issues).toHaveLength(1);
     await panel.getByRole('button', { name: '重试连接与保存' }).click();
     await expect(panel.getByRole('button', { name: '重试连接与保存' })).toBeEnabled();
@@ -217,7 +354,7 @@ test('页内小窗直接标记、控制和失败重试，截图不含小窗且�
     await panel.getByRole('button', { name: '重试连接与保存' }).click();
     await expect(panel.getByRole('alert', { includeHidden: true })).toBeEmpty(); await expect(panel.getByRole('alert', { includeHidden: true })).toBeHidden();
     await expect(comment).toHaveValue('保存断连后保留的评论（合成验证）');
-    await panel.getByRole('button', { name: '保存标记', exact: true }).click(); await expect(panel.getByRole('status')).toContainText('标记已保存');
+    await panel.getByRole('button', { name: '保存备注', exact: true }).click(); await expect(panel.getByRole('status')).toContainText('已保存');
     expect(store.getSession(sid).issues).toHaveLength(2);
     await worker.evaluate(async tabId => { await chrome.tabs.sendMessage(tabId, { kind: 'quick-mark' }); }, state.tabId);
     await expect(comment).toBeVisible(); await expect(comment).toBeFocused();
@@ -244,7 +381,7 @@ test('工作台修改小窗快捷键并立即作用于真实扩展', async () =>
     await popup.locator('#base-url').fill(base); await popup.locator('#token').fill(store.state.token); await popup.locator('#pair-form button').click();
     await expect(popup.locator('#pairing')).not.toHaveAttribute('open', '');
     const workbench = await context.newPage(); await workbench.goto(base);
-    await workbench.getByText('语音与扩展设置（可选）',{exact:true}).click();
+    await workbench.locator('.capture-settings > summary').click();
     const settings = workbench.getByRole('region', { name: '网页小窗与快捷键' });
     await expect(settings).toContainText('扩展已连接'); await expect(settings.locator('#overlay-shortcut')).toContainText('Alt');
     await expect(settings.getByRole('button', { name: '显示小窗', exact: true })).toBeDisabled();
@@ -265,12 +402,12 @@ test('工作台修改小窗快捷键并立即作用于真实扩展', async () =>
     await workbench.bringToFront(); await expect(settings.getByRole('button', { name: '显示小窗', exact: true })).toBeEnabled();
     await settings.getByRole('button', { name: '显示小窗', exact: true }).click(); await expect(panel).toBeVisible();
     expect((await worker.evaluate(async tabId => chrome.tabs.get(tabId), state.tabId)).active).toBe(true);
-    await panel.getByRole('button', { name: '标记问题', exact: true }).click(); await panel.getByRole('textbox', { name: '备注' }).fill('快捷键收起后仍保留的评论');
+    await panel.getByRole('button', { name: '页面截图', exact: true }).click(); await panel.getByRole('textbox', { name: '备注' }).fill('快捷键收起后仍保留的评论');
     await target.keyboard.press('Alt+Shift+K'); await expect(panel).toBeHidden(); await target.keyboard.press('Alt+Shift+K');
     await expect(panel.getByRole('textbox', { name: '备注' })).toHaveValue('快捷键收起后仍保留的评论');
     await panel.getByRole('button', { name: '取消', exact: true }).click();
     await target.reload(); await expect(panel).toBeVisible(); await target.keyboard.press('Alt+Shift+K'); await expect(panel).toBeHidden();
-    await workbench.bringToFront(); await workbench.reload();await workbench.getByText('语音与扩展设置（可选）',{exact:true}).click(); await expect(settings.locator('#overlay-shortcut')).toContainText('K');
+    await workbench.bringToFront(); await workbench.reload();await workbench.locator('.capture-settings > summary').click(); await expect(settings.locator('#overlay-shortcut')).toContainText('K');
     await settings.getByText('修改快捷键', { exact: true }).click(); await capture.focus(); await workbench.keyboard.press('Alt+Shift+M');
     await settings.getByRole('button', { name: '保存快捷键', exact: true }).click(); await expect(settings.getByRole('alert')).toContainText('标记');
     await expect(settings.locator('#overlay-shortcut')).toContainText('K');
@@ -299,25 +436,25 @@ test('无需扩展导入截图、框选备注并导出单个交接文档', async
     // 使用可识别尺寸的真实PNG合成图，验证保存原图与圈画而非只验证按钮。
     const buffer = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 400; const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,800,400); x.fillStyle='#146e59'; x.fillRect(50,80,200,80); return c.toDataURL().split(',')[1]; });
     await page.locator('#screenshot-file').setInputFiles({ name: '合成截图.png', mimeType: 'image/png', buffer: Buffer.from(buffer,'base64') });
-    const editor = page.getByRole('dialog', { name: '截图与备注' }); await expect(editor).toBeVisible();
+    const editor = page.getByRole('dialog', { name: '截图' }); await expect(editor).toBeVisible();
     const bounds = await editor.locator('canvas').boundingBox();
     await page.mouse.move(bounds.x + bounds.width*.05, bounds.y + bounds.height*.1); await page.mouse.down(); await page.mouse.move(bounds.x + bounds.width*.4,bounds.y + bounds.height*.6); await page.mouse.up();
     await editor.getByRole('textbox', { name: '备注', exact: true }).fill('合成观察：按钮点击后没有反馈');
     await page.screenshot({path:path.join(dataDir,'截图框选加备注.png')});
-    await editor.getByRole('button', { name: '保存截图与备注', exact: true }).click(); await expect(editor).toBeHidden();
+    await editor.getByRole('button', { name: '保存', exact: true }).click(); await expect(editor).toBeHidden();
     await expect(page.locator('.edit-form [name=actual]')).toHaveValue('合成观察：按钮点击后没有反馈');
     const saved = Object.values(store.state.sessions).find(s => s.issues.some(i => i.actual === '合成观察：按钮点击后没有反馈'));
     expect(saved.issues[0].annotations[saved.evidence[0].id]).toHaveLength(1);
     await expect(page.getByText('复现步骤（每行一步）', { exact: true })).toBeHidden();
-    const downloadPromise = page.waitForEvent('download'); await page.getByRole('button', { name: '导出交接文档', exact: true }).click();
+    const downloadPromise = page.waitForEvent('download'); await page.getByRole('button', { name: '导出文档', exact: true }).click();
     const download = await downloadPromise, output=path.join(dataDir,'截图备注交接.html'); await download.saveAs(output);
     const html=fs.readFileSync(output,'utf8'); expect(html).toContain('合成观察：按钮点击后没有反馈'); expect(html).toContain('data:image/png;base64,'); expect(html).toContain('<rect ');
     const doc = await browser.newPage(); await doc.goto('file://' + output); await expect(doc.locator('figure')).toBeVisible(); await doc.screenshot({ path: path.join(dataDir,'自动交接文档.png'), fullPage:true });
     const video=store.addEvidence(saved.session.id,{mimeType:'video/webm',base64:Buffer.from('合成管理文件').toString('base64')});
-    await page.locator('#refresh').click(); await page.getByRole('button',{name:'录屏与语音',exact:true}).click();
+    await refreshWorkbench(page); await openMore(page); await page.getByRole('button',{name:'录屏与语音',exact:true}).click();
     const media=page.locator(`[data-media-id="${video.id}"]`); await expect(media).toBeVisible(); await expect(media.getByRole('link',{name:'下载原文件'})).toBeVisible();
     await page.screenshot({path:path.join(dataDir,'录屏管理.png'),fullPage:true});
-    page.once('dialog',dialog=>dialog.accept()); await media.getByRole('button',{name:'删除',exact:true}).click(); await expect(media).toHaveCount(0);
+    page.once('dialog',dialog=>dialog.accept()); await media.getByRole('button',{name:'删除录像',exact:true}).click(); await expect(media).toHaveCount(0);
     expect(store.getSession(saved.session.id).evidence.some(e=>e.id===video.id)).toBe(false);
     await expect(page.locator('#notice')).toContainText('已删除');await page.locator('[data-tab=issues]').click();
     await expect(page.locator('#issues-tab')).toBeVisible();
@@ -340,13 +477,13 @@ test('页内快捷框选、连续补图并保留每张图的现场时间', async
     const {sessionId:sid}=await worker.evaluate(async()=> (await chrome.storage.local.get('trace')).trace);await popup.close();
     const panel=target.getByRole('region',{name:'测试留痕小窗'});await target.keyboard.press('Alt+Shift+M');
     await expect(target.getByRole('region',{name:'框选截图区域'})).toBeVisible();await target.mouse.move(40,80);await target.mouse.down();await target.mouse.move(440,280);await target.mouse.up();
-    await expect(panel.getByRole('textbox',{name:'备注'})).toBeVisible();await panel.getByRole('textbox',{name:'备注'}).fill('框选区域的合成备注');await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await expect(panel.getByRole('textbox',{name:'备注'})).toBeVisible();await panel.getByRole('textbox',{name:'备注'}).fill('框选区域的合成备注');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(1);const s=store.getSession(sid),e=s.evidence[0];
     const dimensions=await target.evaluate(async base64=>{const i=new Image();i.src='data:image/png;base64,'+base64;await i.decode();return {width:i.naturalWidth,height:i.naturalHeight};},store.readEvidence(sid,e.id).bytes.toString('base64'));
     expect(dimensions).toEqual({width:400,height:200});expect(s.observations[0].url).toBe(targetBase+'/');expect(s.events.some(e=>e.data?.label==='框选截图')).toBe(false);
     await panel.getByRole('button',{name:'继续补图',exact:true}).click();
     await expect(target.getByRole('region',{name:'框选截图区域'})).toBeVisible();await target.mouse.move(60,100);await target.mouse.down();await target.mouse.move(360,250);await target.mouse.up();
-    await panel.getByRole('textbox',{name:'备注'}).fill('同一问题的第二步证据');await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await panel.getByRole('textbox',{name:'备注'}).fill('同一问题的第二步证据');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).observations.length).toBe(2);expect(store.getSession(sid).issues).toHaveLength(1);expect(store.getSession(sid).issues[0].evidenceIds).toHaveLength(2);
     await target.screenshot({path:path.join(dataDir,'页内框选备注.png')});
     target.once('dialog',d=>d.accept());await panel.getByRole('button',{name:'结束会话',exact:true}).click();
@@ -373,7 +510,7 @@ test('待保存截图仍可用按钮和快捷键重新框选，取消或重截�
     const panel = target.getByRole('region', { name: '测试留痕小窗' });
     const comment = panel.getByRole('textbox', { name: '备注' });
     const selection = target.getByRole('region', { name: '框选截图区域' });
-    await panel.getByRole('button', { name: '标记问题', exact: true }).click();
+    await panel.getByRole('button', { name: '页面截图', exact: true }).click();
     await expect(comment).toBeVisible(); await comment.fill('重新框选后仍保留的合成备注');
     await panel.getByRole('button', { name: '框选截图', exact: true }).click();
     await expect(selection).toBeVisible(); await target.keyboard.press('Escape');
@@ -382,7 +519,7 @@ test('待保存截图仍可用按钮和快捷键重新框选，取消或重截�
     await target.keyboard.press('Alt+Shift+M'); await expect(selection).toBeVisible();
     await target.mouse.move(40, 80); await target.mouse.down(); await target.mouse.move(440, 280); await target.mouse.up();
     await expect(comment).toHaveValue('重新框选后仍保留的合成备注');
-    await panel.getByRole('button', { name: '保存标记', exact: true }).click();
+    await panel.getByRole('button', { name: '保存备注', exact: true }).click();
     await expect.poll(() => store.getSession(sid).issues.length).toBe(1);
     const session = store.getSession(sid), issue = session.issues[0];
     expect(issue.actual).toBe('重新框选后仍保留的合成备注'); expect(issue.evidenceIds).toHaveLength(1);
@@ -409,7 +546,7 @@ test('扩展失效时小窗提示刷新且保留备注，网页操作不抛出�
     }, targetBase);
     await popup.locator('#start-form button').click(); await expect(popup.locator('#status')).toContainText('正在记录'); await popup.close();
     const panel = target.getByRole('region', { name: '测试留痕小窗' }); await expect(panel).toBeVisible();
-    await panel.getByRole('button', { name: '标记问题', exact: true }).click();
+    await panel.getByRole('button', { name: '页面截图', exact: true }).click();
     await panel.getByRole('textbox', { name: '备注' }).fill('更新前尚未保存的合成备注');
     const unloaded = new Promise(resolve => worker.once('close', resolve));
     await worker.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0); }); await unloaded;
@@ -435,11 +572,11 @@ test('时间线在问题现场展示截图、前后操作和补图，一键复�
     store.annotate(sid,issue.id,{evidenceId:e.id,rects:[{x:.1,y:.2,width:.5,height:.4}]});
     const after=store.appendEvents(sid,[{clientId:'保存后错误',type:'error',occurredAt:new Date(start+11000).toISOString(),data:{message:'保存请求失败'}}])[0];
     await page.goto(base);await expect(page.locator('#session-title')).toHaveText('时间线证据验证');
-    await page.getByRole('button',{name:'时间线',exact:true}).click();
+    await openMore(page); await page.getByRole('button',{name:'时间线',exact:true}).click();
     const entry=page.locator(`[data-observation-id="${issue.observationIds[0]}"]`);
     await expect(entry.locator('img')).toBeVisible();await expect(entry).toContainText('00:10');await expect(entry).toContainText('点击保存后没有反馈');
     await entry.getByText('附近操作',{exact:false}).click();await expect(entry).toContainText('保存客户');await expect(entry).toContainText('保存请求失败');
-    await page.locator('#refresh').click();await expect(entry.locator('.nearby-actions')).toHaveAttribute('open','');
+    await refreshWorkbench(page);await expect(entry.locator('.nearby-actions')).toHaveAttribute('open','');
     expect(store.getSession(sid).issues[0].eventIds).toEqual([before.id,after.id]);
     await page.screenshot({path:path.join(dataDir,'时间线截图与操作证据.png'),fullPage:true});
     await entry.getByRole('button',{name:'查看问题',exact:true}).click();await expect(page.locator('.edit-form [name=actual]')).toHaveValue('点击保存后没有反馈');
@@ -450,11 +587,11 @@ test('时间线在问题现场展示截图、前后操作和补图，一键复�
     fs.writeFileSync(path.join(dataDir,'复制问题图.png'),Buffer.from(copiedImage,'base64'));
     await page.evaluate(()=>navigator.clipboard.write=async()=>{throw new DOMException('合成拒绝剪贴板权限','NotAllowedError');});
     await page.getByRole('button',{name:'复制问题图',exact:true}).click();await expect(page.locator('#notice')).toContainText('复制失败');await expect(page.locator('#notice')).toContainText('下载问题图');
-    const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'补充截图',exact:true}).click();await (await chooser).setFiles({name:'第二张图.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
-    const dialog=page.getByRole('dialog',{name:'截图与备注'});await expect(dialog).toContainText('补充');const importedBy=Date.now();await dialog.getByRole('textbox',{name:'备注',exact:true}).fill('第二张图的补充说明');await dialog.getByRole('button',{name:'保存截图与备注',exact:true}).click();await expect(dialog).toBeHidden();
+    const chooser=page.waitForEvent('filechooser');await page.locator('.detail-menu > summary').click();await page.getByRole('button',{name:'补充截图',exact:true}).click();await (await chooser).setFiles({name:'第二张图.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+    const dialog=page.getByRole('dialog',{name:'截图'});await expect(dialog).toContainText('补充');const importedBy=Date.now();await dialog.getByRole('textbox',{name:'备注',exact:true}).fill('第二张图的补充说明');await dialog.getByRole('button',{name:'保存',exact:true}).click();await expect(dialog).toBeHidden();
     expect(store.getSession(sid).issues).toHaveLength(1);expect(store.getSession(sid).observations).toHaveLength(2);
     const second=store.getSession(sid).observations[1];expect(second.offsetMs).toBeGreaterThan(0);expect(second.offsetMs).toBeLessThanOrEqual(importedBy-start);expect(store.getSession(sid).evidence[1].offsetMs).toBe(second.offsetMs);
-    await page.getByRole('button',{name:'在时间线定位',exact:true}).click();await expect(entry.locator('img')).toBeVisible();await expect(page.locator('#timeline')).toContainText('第二张图的补充说明');
+    await page.locator('.detail-menu > summary').click();await page.getByRole('button',{name:'在时间线定位',exact:true}).click();await expect(entry.locator('img')).toBeVisible();await expect(page.locator('#timeline')).toContainText('第二张图的补充说明');
     await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:path.join(dataDir,'时间线截图与操作证据窄屏.png'),fullPage:true});
   }finally{await browser.close();}
 });
@@ -486,18 +623,18 @@ test('浏览器真实麦克风编码保存及权限失败回退', async () => {
     const context = await browser.newContext({ permissions: ['microphone'] }), page = await context.newPage();
     const s = store.createSession({ title: '浏览器媒体管道验证（合成音源）', synthetic: true });
     await page.goto(base); await expect(page.locator('#session-title')).toContainText(s.session.title);
-    await page.getByText('语音与扩展设置（可选）',{exact:true}).click();
+    await page.locator('.capture-settings > summary').click();
     page.on('dialog', dialog => dialog.dismiss());
-    await page.locator('#voice').click();
+    await openMore(page); await page.locator('#voice').click();
     try { await expect(page.locator('#voice')).toContainText('停止'); }
     catch { throw new Error(`语音启动失败：${await page.locator('#notice').textContent()}；${await page.locator('#media-status').textContent()}`); }
     await expect.poll(() => page.evaluate(() => document.querySelector('#voice').textContent)).toContain('停止');
-    await page.waitForTimeout(1200); await page.locator('#voice').click();
+    await page.waitForTimeout(1200); await openMore(page); await page.locator('#voice').click();
     await expect(page.locator('#media-status')).toContainText('已保存');
     expect(store.getSession(s.session.id).evidence.some(e => e.type === 'audio' && e.size > 0)).toBe(true);
     await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('合成拒绝', 'NotAllowedError'); }; });
-    await page.locator('#voice').click(); await expect(page.locator('#notice')).toContainText('未授予');
-    await page.locator('#mark-comment').fill('拒绝媒体许可后仍可记录文字（合成验证）'); await page.locator('#mark-form button').click();
+    await openMore(page); await page.locator('#voice').click(); await expect(page.locator('#notice')).toContainText('未授予');
+    await openRecordTools(page); await page.locator('#mark-comment').fill('拒绝媒体许可后仍可记录文字（合成验证）'); await page.locator('#mark-form button').click();
     await expect(page.locator('.edit-form [name=actual]')).toHaveValue('拒绝媒体许可后仍可记录文字（合成验证）');
   } finally { await browser.close(); }
 });
@@ -510,20 +647,20 @@ test('浏览器原生标签页录像与问题时间对齐', async () => {
     const s = store.createSession({ title: '原生标签页录像验证（合成场景）', synthetic: true });
     await page.goto(base); await expect(page.locator('#session-title')).toContainText('原生标签页录像');
     await page.locator('#take-screenshot').click();
-    try {await expect(page.getByRole('dialog',{name:'截图与备注'})).toBeVisible({timeout:20000});}
+    try {await expect(page.getByRole('dialog',{name:'截图'})).toBeVisible({timeout:20000});}
     catch {throw new Error(`原生截图停在：${await page.locator('#take-screenshot').textContent()}；${await page.locator('#capture-error').textContent()}`);}
     await page.locator('#screenshot-note').fill('原生屏幕选择生成的截图（合成验证）');await page.locator('#screenshot-save').click();
     await expect(page.locator('#screenshot-dialog')).toBeHidden();
     expect(store.getSession(s.session.id).evidence.some(e=>e.type==='image')).toBe(true);
     await page.bringToFront();
-    await page.locator('#screen').click();
+    await openMore(page); await page.locator('#screen').click();
     try { await expect(page.locator('#screen')).toContainText('停止', { timeout: 60000 }); }
     catch { throw new Error(`录像启动失败：${await page.locator('#notice').textContent()}；${await page.locator('#media-status').textContent()}`); }
-    await page.locator('#mark-comment').fill('录像中发生的合成标记'); await page.locator('#mark-form button').click();
-    await page.locator('#screen').click(); await expect(page.locator('#media-status')).toContainText('已保存');
+    await openRecordTools(page); await page.locator('#mark-comment').fill('录像中发生的合成标记'); await page.locator('#mark-form button').click();
+    await openMore(page); await page.locator('#screen').click(); await expect(page.locator('#media-status')).toContainText('已保存');
     const after = store.getSession(s.session.id), video = after.evidence.find(e => e.type === 'video'); expect(video.size).toBeGreaterThan(0);
     expect(video.offsetMs).toBeLessThanOrEqual(after.observations.find(o=>o.comment==='录像中发生的合成标记').offsetMs);
-    await page.locator('[data-tab=media]').click();await page.locator(`[data-media-id="${video.id}"]`).getByRole('button',{name:'播放',exact:true}).click();
+    await openMore(page); await page.locator('[data-tab=media]').click();await page.locator(`[data-media-id="${video.id}"]`).getByRole('button',{name:'播放',exact:true}).click();
     await expect(page.locator('#evidence-dialog video')).toBeVisible();
     await expect.poll(() => page.locator('#evidence-dialog video').evaluate(v => v.readyState)).toBeGreaterThan(0);
   } finally { await context.close(); }
@@ -556,7 +693,7 @@ test('元素点选悬停高亮、锁定不点击网页并直接保存备注定�
     const comment=panel.getByRole('textbox',{name:'备注'}); await comment.fill('请把保存按钮改成绿色');
     await panel.getByRole('button',{name:'点选元素',exact:true}).click(); await target.keyboard.press('Escape');
     await expect(comment).toHaveValue('请把保存按钮改成绿色');
-    await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(1);
     const s=store.getSession(sid), o=s.observations[0], issue=s.issues[0];
     expect(o.target.selector).toBe('#save'); expect(o.target.tag).toBe('button'); expect(o.intent).toBe('issue');
@@ -564,18 +701,18 @@ test('元素点选悬停高亮、锁定不点击网页并直接保存备注定�
     expect(s.events.some(e=>e.data?.label==='保存客户')).toBe(false);
     await target.locator('input[type=password]').fill('合成敏感值绝不采集');
     await panel.getByRole('button',{name:'点选元素',exact:true}).click();await pickClick('input[type=password]');
-    await comment.fill('输入框的合成标注');await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await comment.fill('输入框的合成标注');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(2);
     expect(store.getSession(sid).observations.at(-1).target.name).toBe('[未采集输入原文]');
     expect(JSON.stringify(store.getSession(sid).observations)).not.toContain('合成敏感值绝不采集');
     await target.evaluate(()=>{const c=document.createElement('canvas');c.id='demo-canvas';c.width=240;c.height=80;document.querySelector('h1').after(c);});
     await panel.getByRole('button',{name:'点选元素',exact:true}).click();await pickClick('#demo-canvas');
     await expect(comment).toBeVisible();
-    await comment.fill('仅定位画布，不声称选中画布内部对象');await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await comment.fill('仅定位画布，不声称选中画布内部对象');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(3);expect(store.getSession(sid).observations.at(-1).target.boundary).toContain('仅画布本身');
     await target.evaluate(()=>{const frame=document.createElement('iframe');frame.id='demo-frame';frame.srcdoc='<button>框架内部</button>';document.querySelector('h1').after(frame);});
     await panel.getByRole('button',{name:'点选元素',exact:true}).click();await pickClick('#demo-frame');
-    await comment.fill('框架只记录外层');await panel.getByRole('button',{name:'保存标记',exact:true}).click();
+    await comment.fill('框架只记录外层');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(4);expect(store.getSession(sid).observations.at(-1).target.boundary).toContain('仅外层框架');
     await target.screenshot({path:path.join(dataDir,'点选保存.png')});
   } finally { await context.close(); }
@@ -588,7 +725,7 @@ test('同事发送入口默认隐藏，保留面板配置与隔离发送能力',
   store.markIssue(sid,{comment:'分享的合成问题',evidenceIds:[image.id]});
   const browser=await chromium.launch(launchOptions),page=await browser.newPage({viewport:{width:1100,height:900}});
   try{
-    await page.goto(base);await page.locator('#sessions button').filter({hasText:'分享面板合成验收'}).click();await expect(page.locator('#share-open')).toBeHidden();await page.locator('#share-open').evaluate(e=>e.hidden=false);await page.locator('#share-open').click();
+    await page.goto(base);await page.locator('#history-toggle').click();await page.locator('#sessions .session-open').filter({hasText:'分享面板合成验收'}).click();await expect(page.locator('#share-open')).toBeHidden();await page.locator('#share-open').evaluate(e=>e.hidden=false);await page.locator('#share-open').click();
     const dialog=page.getByRole('dialog',{name:'发送给同事'});await expect(dialog).toBeVisible();
     await dialog.locator('[name=host]').fill('smtp.example.test');await dialog.locator('[name=from]').fill('from@example.test');await dialog.locator('[name=password]').fill('合成授权码');
     await dialog.locator('[name=appKey]').fill('合成key');await dialog.locator('[name=appSecret]').fill('合成secret');await dialog.locator('[name=robotCode]').fill('合成robot');

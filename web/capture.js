@@ -18,7 +18,7 @@ export function setupScreenshotCapture(save) {
     const next=new Image();next.src=dataUrl;await next.decode();
     if(next.naturalWidth*next.naturalHeight>32_000_000)throw new Error('截图超过3200万像素，请先缩小图片');
     image=next;original=dataUrl;rects=[];clientId=crypto.randomUUID();capturedAt=at;target=destination;canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
-    $('#screenshot-target').textContent=target?`补充到“${target.title}”。这张图的备注会单独保留。`:'在截图上拖动框选重点，再写一句备注。导入和粘贴按本次导入时间记录。';
+    $('#screenshot-target').textContent=target?`补充到“${target.title}”。备注单独保存。`:'拖动框选，填写备注后保存。';
     $('#screenshot-note').value='';$('#screenshot-error').hidden=true;error('');draw();dialog.showModal();$('#screenshot-note').focus();
   }
   async function file(blob, destination = null) {
@@ -33,7 +33,7 @@ export function setupScreenshotCapture(save) {
     event.preventDefault();try{await file(blob);}catch(e){error(e.message);}
   });
   $('#take-screenshot').onclick=async()=>{
-    let stream;const button=$('#take-screenshot');button.disabled=true;button.textContent='选择画面中…';error('');
+    let stream;const button=$('#take-screenshot'),buttonContent=[...button.childNodes];button.disabled=true;button.textContent='选择画面中…';error('');
     try {
       if(!navigator.mediaDevices?.getDisplayMedia)throw new Error('当前浏览器不支持屏幕选择，请用系统截图后粘贴或导入图片');
       stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
@@ -43,7 +43,7 @@ export function setupScreenshotCapture(save) {
       const shot=document.createElement('canvas');shot.width=video.videoWidth;shot.height=video.videoHeight;shot.getContext('2d').drawImage(video,0,0);
       stream.getTracks().forEach(t=>t.stop());await open(shot.toDataURL('image/png'));
     } catch(e){error(e.name==='NotAllowedError'?'已取消屏幕选择；仍可粘贴或导入系统截图。':e.message);}
-    finally{stream?.getTracks().forEach(t=>t.stop());button.disabled=false;button.textContent='截屏并备注';}
+    finally{stream?.getTracks().forEach(t=>t.stop());button.disabled=false;button.replaceChildren(...buttonContent);}
   };
   function cancel(event){if(saving){event?.preventDefault();return;}if($('#screenshot-note').value&&!confirm('放弃这张尚未保存的截图和备注？')){event?.preventDefault();return;}dialog.close();}
   $('#screenshot-cancel').onclick=cancel;dialog.addEventListener('cancel',cancel);

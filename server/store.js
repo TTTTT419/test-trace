@@ -12,6 +12,7 @@ const text = (value, max = 12000) => redactText(value, max);
 const strings = value => array(value).slice(0, 200).map(x => text(x));
 const CONFIRMATIONS = ['待确认', '已确认缺陷', '非缺陷', '重复'];
 const MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'video/webm': 'webm', 'video/mp4': 'mp4' };
+const visitIssue = (issue, fn) => { fn(issue); for (const h of issue.history || []) visitIssue(h.value, fn); };
 
 export class Store {
   constructor(directory) {
@@ -23,13 +24,16 @@ export class Store {
     };
     ensure(this.state.schemaVersion === 1 && this.state.sessions && this.state.tasks, '存储格式不受支持，保留原文件', 500);
     // 删除在文件暂存与元数据保存之间中断时，按已持久化的引用恢复或完成清理。
-    for (const s of Object.values(this.state.sessions)) {
-      const directory = path.join(this.directory, 'evidence', s.session.id);
-      if (!fs.existsSync(directory)) continue;
-      for (const name of fs.readdirSync(directory).filter(n => n.endsWith('.deleting'))) {
-        const pending = path.join(directory, name), target = pending.slice(0, -9);
-        if (s.evidence.some(e => path.join(this.directory, e.path) === target) && !fs.existsSync(target)) fs.renameSync(pending, target);
-        else fs.unlinkSync(pending);
+    const evidenceRoot = path.join(this.directory, 'evidence');
+    if (fs.existsSync(evidenceRoot)) {
+      ensure(fs.realpathSync(evidenceRoot).startsWith(fs.realpathSync(this.directory) + path.sep), '证据目录越界');
+      for (const entry of fs.readdirSync(evidenceRoot, { withFileTypes: true }).filter(e => e.isDirectory())) {
+        const directory = path.join(evidenceRoot, entry.name), s = this.state.sessions[entry.name];
+        for (const name of fs.readdirSync(directory).filter(n => n.endsWith('.deleting'))) {
+          const pending = path.join(directory, name), target = pending.slice(0, -9);
+          if (s?.evidence.some(e => path.join(this.directory, e.path) === target) && !fs.existsSync(target)) fs.renameSync(pending, target);
+          else fs.unlinkSync(pending);
+        }
       }
     }
     this.persist(this.state);
@@ -160,29 +164,110 @@ export class Store {
   }
   deleteMedia(sid, eid) {
     const evidence = this.session(sid).evidence.find(e => e.id === eid); ensure(evidence, '媒体不存在', 404);
-    ensure(['audio', 'video'].includes(evidence.type), '这里只能删除录像或语音，截图请保留在问题记录中');
-    const base = fs.realpathSync(this.directory), target = path.resolve(base, evidence.path), pending = target + '.deleting';
-    ensure(target.startsWith(base + path.sep), '媒体路径越界');
-    if (fs.existsSync(path.dirname(target))) ensure(fs.realpathSync(path.dirname(target)).startsWith(base + path.sep), '媒体目录越界');
-    const exists = fs.existsSync(target);
-    if (exists) { ensure(fs.realpathSync(target).startsWith(base + path.sep), '媒体符号链接越界'); fs.renameSync(target, pending); }
+    ensure(['audio', 'video'].includes(evidence.type), '这里只能删除录像或语音');
+    return this.deleteEvidence(sid, eid);
+  }
+  withDeletedFiles(evidence, mutate) {
+    const base = fs.realpathSync(this.directory), staged = [];
     try {
-      this.change(state => {
+      for (const e of evidence) {
+        const target = path.resolve(base, e.path), pending = target + '.deleting';
+        const directory = path.join(base, 'evidence', e.sessionId);
+        ensure(target.startsWith(directory + path.sep), '证据路径越界');
+        if (fs.existsSync(path.dirname(target))) ensure(fs.realpathSync(path.dirname(target)) === directory, '证据目录越界');
+        if (fs.existsSync(target)) {
+          ensure(!fs.lstatSync(target).isSymbolicLink(), '证据符号链接越界');
+          fs.renameSync(target, pending); staged.push({ target, pending });
+        }
+      }
+      mutate();
+    } catch (error) {
+      for (const { target, pending } of staged.reverse()) fs.renameSync(pending, target);
+      throw error;
+    }
+    for (const { pending } of staged) {
+      try { fs.unlinkSync(pending); }
+      catch { throw new Error('记录已移除，但附件清理未完成，重启服务后会继续清理'); }
+    }
+    return { deleted: true };
+  }
+  deleteEvidence(sid, eid) {
+    const evidence = this.session(sid).evidence.find(e => e.id === eid); ensure(evidence, '附件不存在', 404);
+    return this.withDeletedFiles([evidence], () => this.change(state => {
         const s = this.session(sid, state);
-        const strip = issue => {
-          issue.evidenceIds = issue.evidenceIds.filter(id => id !== eid); delete issue.annotations?.[eid];
-          for (const h of issue.history || []) strip(h.value);
-        };
+        const strip = issue => visitIssue(issue, snapshot => {
+          snapshot.evidenceIds = snapshot.evidenceIds.filter(id => id !== eid); delete snapshot.annotations?.[eid];
+        });
         s.evidence = s.evidence.filter(e => e.id !== eid);
         for (const o of s.observations) o.evidenceIds = o.evidenceIds.filter(id => id !== eid);
-        for (const i of s.issues) { strip(i); i.revision++; i.updatedAt = now(); }
+        for (const i of s.issues) {
+          let referenced = false;
+          visitIssue(i, snapshot => { if (snapshot.evidenceIds.includes(eid)) referenced = true; });
+          strip(i); if (referenced) { i.revision++; i.updatedAt = now(); }
+        }
         for (const t of Object.values(state.tasks).filter(t => t.sessionId === sid)) strip(t.issue);
         s.aiDrafts = []; return true;
-      });
-    } catch (error) { if (exists) fs.renameSync(pending, target); throw error; }
-    try { if (exists) fs.unlinkSync(pending); }
-    catch { throw new Error('媒体已从列表移除，但磁盘文件清理失败，请检查服务日志与磁盘权限'); }
-    return { deleted: true };
+    }));
+  }
+  deleteIssue(sid, iid, revision) {
+    return this.deleteIssues(sid, [{ id: iid, revision }]);
+  }
+  deleteIssues(sid, inputs) {
+    const s = this.session(sid);
+    ensure(array(inputs).length > 0, '请选择要删除的记录');
+    const ids = new Set();
+    for (const input of inputs) {
+      const issue = s.issues.find(i => i.id === input?.id); ensure(issue, '记录不存在或不属于当前组', 404);
+      ensure(!ids.has(issue.id), '删除记录不能重复'); ids.add(issue.id);
+      ensure(input.revision == null || Number(input.revision) === issue.revision, '记录已被修改，请刷新后再删除', 409);
+    }
+    const observations = new Set(), retained = new Set(), candidates = new Set();
+    const deletedObservations = new Set();
+    for (const i of s.issues.filter(i => !ids.has(i.id))) visitIssue(i, snapshot => {
+      for (const oid of snapshot.observationIds) observations.add(oid);
+      for (const eid of snapshot.evidenceIds) retained.add(eid);
+    });
+    for (const i of s.issues.filter(i => ids.has(i.id))) visitIssue(i, snapshot => {
+      for (const eid of snapshot.evidenceIds) candidates.add(eid);
+      for (const oid of snapshot.observationIds) deletedObservations.add(oid);
+    });
+    const removedObservations = s.observations.filter(o => deletedObservations.has(o.id) && !observations.has(o.id));
+    for (const o of s.observations) for (const eid of o.evidenceIds) (removedObservations.includes(o) ? candidates : retained).add(eid);
+    for (const t of Object.values(this.state.tasks).filter(t => t.sessionId === sid && !ids.has(t.issueId))) visitIssue(t.issue, snapshot => {
+      for (const eid of snapshot.evidenceIds) retained.add(eid);
+    });
+    const files = s.evidence.filter(e => candidates.has(e.id) && !retained.has(e.id));
+    return this.withDeletedFiles(files, () => this.change(state => {
+      const session = this.session(sid, state);
+      session.issues = session.issues.filter(i => !ids.has(i.id));
+      session.observations = session.observations.filter(o => !removedObservations.some(removed => removed.id === o.id));
+      session.evidence = session.evidence.filter(e => !files.some(file => file.id === e.id));
+      const unlink = snapshot => {
+        if (ids.has(snapshot.splitFrom)) delete snapshot.splitFrom;
+        if (ids.has(snapshot.duplicateOf)) { snapshot.duplicateOf = null; if (snapshot.confirmationStatus === '重复') snapshot.confirmationStatus = '待确认'; }
+      };
+      for (const i of session.issues) {
+        if (ids.has(i.splitFrom) || ids.has(i.duplicateOf)) { i.revision++; i.updatedAt = now(); }
+        visitIssue(i, unlink);
+      }
+      for (const [tid, t] of Object.entries(state.tasks).filter(([, t]) => t.sessionId === sid)) {
+        if (ids.has(t.issueId)) delete state.tasks[tid]; else visitIssue(t.issue, unlink);
+      }
+      session.aiDrafts = []; return true;
+    }));
+  }
+  deleteSession(sid) {
+    return this.deleteSessions([sid]);
+  }
+  deleteSessions(sessionIds) {
+    ensure(array(sessionIds).length > 0, '请选择要删除的历史组');
+    const ids = new Set(sessionIds); ensure(ids.size === sessionIds.length, '历史组不能重复');
+    const files = sessionIds.flatMap(sid => this.session(sid).evidence);
+    return this.withDeletedFiles(files, () => this.change(state => {
+      for (const sid of ids) delete state.sessions[sid];
+      for (const [tid, task] of Object.entries(state.tasks)) if (ids.has(task.sessionId)) delete state.tasks[tid];
+      return true;
+    }));
   }
   markIssue(sid, input, capture = false) {
     return this.change(state => {

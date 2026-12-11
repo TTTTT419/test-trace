@@ -69,8 +69,18 @@ export function createApplication({ dataDir, aiConfig = aiConfiguration(), share
         }
         else if (url.pathname === '/api/sessions' && req.method === 'GET') result = store.listSessions();
         else if (url.pathname === '/api/sessions' && req.method === 'POST') result = store.createSession(input);
+        else if (url.pathname === '/api/sessions/delete' && req.method === 'POST') {
+          ensure(client === 'workbench', '删除操作仅允许本地工作台使用', 403);
+          result = store.deleteSessions(input.sessionIds);
+          for (const [key, reservation] of mediaReservations) if (input.sessionIds.includes(reservation.sid)) mediaReservations.delete(key);
+        }
         else if (parts[1] === 'sessions' && parts.length === 3 && req.method === 'GET') result = store.getSession(sid);
         else if (parts[1] === 'sessions' && parts.length === 3 && req.method === 'PATCH') result = store.updateSession(sid, input);
+        else if (parts[1] === 'sessions' && parts[3] === 'delete' && parts.length === 4 && req.method === 'POST') {
+          ensure(client === 'workbench', '删除操作仅允许本地工作台使用', 403);
+          result = store.deleteSession(sid);
+          for (const [key, reservation] of mediaReservations) if (reservation.sid === sid) mediaReservations.delete(key);
+        }
         else if (parts[1] === 'sessions' && parts[3] === 'status' && req.method === 'POST') result = store.setStatus(sid, input.status);
         else if (parts[1] === 'sessions' && parts[3] === 'events' && req.method === 'POST') result = store.appendEvents(sid, input.events);
         else if (parts[1] === 'sessions' && parts[3] === 'mark' && req.method === 'POST') result = store.markIssue(sid, input, true);
@@ -87,7 +97,10 @@ export function createApplication({ dataDir, aiConfig = aiConfiguration(), share
         else if (parts[1] === 'sessions' && parts[3] === 'evidence' && req.method === 'GET') {
           const { evidence, bytes } = store.readEvidence(sid, iid); res.writeHead(200, { 'content-type': evidence.mimeType }); res.end(bytes); return;
         }
-        else if (parts[1] === 'sessions' && parts[3] === 'evidence' && parts[5] === 'delete' && req.method === 'POST') result = store.deleteMedia(sid, iid);
+        else if (parts[1] === 'sessions' && parts[3] === 'evidence' && parts[5] === 'delete' && parts.length === 6 && req.method === 'POST') {
+          ensure(client === 'workbench', '删除操作仅允许本地工作台使用', 403);
+          result = store.deleteEvidence(sid, iid);
+        }
         else if (parts[1] === 'sessions' && parts[3] === 'document' && req.method === 'POST') {
           const document = handoffDocument(store, sid, input.issueIds);
           res.writeHead(200, { 'content-type': input.format === 'markdown' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
@@ -95,6 +108,14 @@ export function createApplication({ dataDir, aiConfig = aiConfiguration(), share
         }
         else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts.length === 4 && req.method === 'POST') result = store.markIssue(sid, input);
         else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts.length === 5 && req.method === 'PATCH') result = store.updateIssue(sid, iid, input);
+        else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts[4] === 'delete' && parts.length === 5 && req.method === 'POST') {
+          ensure(client === 'workbench', '删除操作仅允许本地工作台使用', 403);
+          result = store.deleteIssues(sid, input.issues);
+        }
+        else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts[5] === 'delete' && parts.length === 6 && req.method === 'POST') {
+          ensure(client === 'workbench', '删除操作仅允许本地工作台使用', 403);
+          result = store.deleteIssue(sid, iid, input.revision);
+        }
         else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts[5] === 'relate' && req.method === 'POST') result = store.relateIssue(sid, iid, input);
         else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts[5] === 'annotations' && req.method === 'POST') result = store.annotate(sid, iid, input);
         else if (parts[1] === 'sessions' && parts[3] === 'issues' && parts[5] === 'regression' && req.method === 'POST') result = store.regress(sid, iid, input);

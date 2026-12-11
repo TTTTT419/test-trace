@@ -7,30 +7,32 @@ globalThis.TraceOverlay = {
       // Shadow DOM 隔离页面样式；小窗内不接收配对码或服务凭据。
       const shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `<style>
-        :host{all:initial!important;position:fixed!important;right:16px!important;bottom:16px!important;z-index:2147483647!important;display:block!important;width:min(320px,calc(100vw - 32px))!important;color:#183b34!important;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;direction:ltr!important;color-scheme:light!important}
+        :host{all:initial!important;position:fixed!important;right:16px!important;bottom:16px!important;z-index:2147483647!important;display:block!important;width:min(320px,calc(100vw - 32px))!important;color:#eceef2!important;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;direction:ltr!important;color-scheme:dark!important}
         :host([data-capturing]){display:none!important}
         *,*::before,*::after{box-sizing:border-box} [hidden]{display:none!important}
-        ::selection{color:#fff;background:#176c58}
-        button,textarea,select{font:inherit} select{display:block;width:100%;margin:6px 0 10px;padding:7px 9px;border:1px solid #a5bab1;border-radius:8px;background:#fff;color:#183b34} button{cursor:pointer;border:1px solid #a5bab1;border-radius:8px;min-height:36px;padding:7px 11px;background:#fff;color:#183b34;transition:background-color .15s ease}
-        button:hover{background:#e8f2ed} button:active{background:#d9e9e0}
-        button:focus-visible,textarea:focus-visible{outline:3px solid #287a63;outline-offset:3px}
+        ::selection{color:#f3f4f6;background:#454a58}
+        button,textarea{font:inherit} button{cursor:pointer;border:1px solid #646771;border-radius:6px;min-height:32px;padding:5px 10px;background:#303238;color:#eceef2;transition:background-color .15s ease}
+        button:hover{background:#3a3d44} button:active{background:#44474f}
+        button:focus-visible,textarea:focus-visible{outline:3px solid #c3c8d5;outline-offset:3px}
         button:disabled{cursor:default;opacity:.55}
-        .panel{background:#fff;border-radius:14px;box-shadow:0 8px 32px #173a342e;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;scrollbar-color:#93b6a5 #eff5f1;scrollbar-width:thin}
-        header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#eff5f1;gap:8px}
-        strong{font-size:15px;font-weight:650} .collapse{border:0;background:transparent;padding:4px 6px;min-height:32px;font-size:12px}
-        .body{padding:14px 16px 16px} .session{margin:0 0 8px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .state{display:flex;align-items:center;gap:7px;font-size:12px;color:#3c5b50;margin:0 0 12px}
-        .dot{width:7px;height:7px;border-radius:50%;background:#176c58;flex-shrink:0}.paused .dot{background:#98651b}
-        .primary{background:#176c58;color:#fff;border-color:#176c58;font-weight:600}.primary:hover{background:#115744}.primary:active{background:#0c4838}
-        .mark{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:42px}
+        .panel{background:#27282ef5;border-radius:12px;box-shadow:0 8px 32px #00000080;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;scrollbar-color:#686b74 #2b2d33;scrollbar-width:thin}
+        header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;gap:8px;background:#34363d;border-bottom:1px solid #454851}
+        strong{font-size:13px;font-weight:650} .collapse{border:0;background:transparent;padding:4px 6px;min-height:32px;font-size:12px}
+        .body{padding:12px 14px 14px} .session{margin:0 0 6px;font-size:13px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .state{display:flex;align-items:center;gap:7px;font-size:12px;color:#b3b6c0;margin:0 0 12px}
+        .dot{width:7px;height:7px;border-radius:50%;background:#d5d8e0;flex-shrink:0}.paused .dot{background:#dec78f}
+        .primary{background:#d5d8e0;color:#17181b;border-color:#d5d8e0;font-weight:600}.primary:hover{background:#eef0f5}.primary:active{background:#b6bac4}
+        .region{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:36px}
+        .capture-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.capture-tools button{font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}.supplement{width:100%;margin-top:8px}
         svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-        .controls{display:flex;gap:8px;margin-top:8px}.controls button{flex:1;font-size:13px}.end{color:#9d3442}
-        form{margin:14px 0 0;padding-top:12px;border-top:1px solid #d8e5dd} label{display:block;font-weight:600;margin-bottom:6px}
-        textarea{display:block;width:100%;min-height:86px;max-height:160px;resize:vertical;padding:9px;border:1px solid #a5bab1;border-radius:8px;background:#fff;color:#183b34;caret-color:#176c58}
-        textarea::placeholder{color:#526b60;opacity:1}.actions{display:flex;gap:8px;margin-top:10px}.actions .primary{flex:1}
-        .message{font-size:12px;color:#365f4b;margin:10px 0 0;overflow-wrap:anywhere}.error{color:#9d3442}.error:empty{display:none}
-        .hint{font-size:11px;color:#526b60;margin:10px 0 0}.retry{margin-top:8px;width:100%;font-size:12px}
-        .launcher{display:flex;align-items:center;gap:8px;margin-left:auto;border:0;background:#176c58;color:#fff;box-shadow:0 5px 18px #173a3433;padding:9px 14px;font-weight:600;min-height:42px}.launcher:hover{background:#115744}
+        .controls{display:flex;gap:12px;margin-top:10px;padding-top:8px;border-top:1px solid #41444c}.controls button{flex:1;font-size:13px;border-color:transparent;background:transparent;min-height:30px}.controls button:hover{background:#3a3d44}.end{color:#ffabb2}
+        form{margin:14px 0 0;padding-top:12px;border-top:1px solid #41444c} label{display:block;font-weight:600;margin-bottom:6px}
+        textarea{display:block;width:100%;min-height:86px;max-height:160px;resize:vertical;padding:8px;border:1px solid #646771;border-radius:6px;background:#303238;color:#eceef2;caret-color:#d5d8e0}
+        textarea::placeholder{color:#a5a7af;opacity:1}.actions{display:flex;gap:8px;margin-top:10px}.actions .primary{flex:1}
+        .message{font-size:12px;color:#b4bac7;margin:10px 0 0;overflow-wrap:anywhere}.error{color:#ffabb2}.error:empty{display:none}
+        .hint{font-size:12px;color:#a5a7af;margin:10px 0 0}.retry{margin-top:8px;width:100%;font-size:13px}
+        .launcher{display:flex;align-items:center;gap:8px;margin-left:auto;border:0;background:#d5d8e0;color:#17181b;box-shadow:0 5px 18px #00000080;padding:9px 14px;font-weight:600;min-height:42px}.launcher:hover{background:#eef0f5}
+        @media(prefers-reduced-transparency:reduce){.panel{background:#27282e;backdrop-filter:none}}
         @media(prefers-reduced-motion:reduce){button{transition:none}}
       </style>
       <button class="launcher" aria-label="展开测试留痕小窗" hidden>测试留痕 · <span class="launcher-state">记录中</span></button>
@@ -38,23 +40,22 @@ globalThis.TraceOverlay = {
         <header><strong>测试留痕</strong><button class="collapse" aria-label="收起小窗">收起</button></header>
         <div class="body">
           <p class="session"></p><p class="state"><span class="dot"></span><span class="state-text"></span></p>
-          <button class="primary mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><circle cx="12" cy="12" r="3"/></svg>标记问题</button>
-          <button class="primary pick" style="width:100%;margin-top:8px">点选元素</button>
-          <button class="primary region" style="width:100%;margin-top:8px">框选截图</button>
-          <button class="supplement" style="width:100%;margin-top:8px" hidden>继续补图</button>
+          <button class="primary region"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>框选截图</button>
+          <div class="capture-tools"><button class="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7Z"/></svg>点选元素</button><button class="mark" title="截取当前可见页面">页面截图</button></div>
+          <button class="supplement" hidden>继续补图</button>
           <div class="controls"><button class="pause">暂停记录</button><button class="end">结束会话</button></div>
-          <form hidden><label for="trace-page-comment">备注</label><textarea id="trace-page-comment" required maxlength="12000" placeholder="写下需要说明或修改的地方…"></textarea><div class="actions"><button class="primary submit" type="submit">保存标记</button><button class="cancel" type="button">取消</button></div><p class="hint">Ctrl / ⌘ + Enter 保存。页面可读取评论，请勿填写凭据。</p></form>
-          <p class="message" role="status">点击标记会先保存当前页面截图。</p>
+          <form hidden><label for="trace-page-comment">备注</label><textarea id="trace-page-comment" required maxlength="12000" placeholder="输入备注"></textarea><div class="actions"><button class="primary submit" type="submit">保存备注</button><button class="cancel" type="button">取消</button></div><p class="hint">Ctrl / ⌘ + Enter 保存。网页能读取备注，勿填写密码。</p></form>
+          <p class="message" role="status">选择截图区域或网页元素。</p>
           <p class="message error" role="alert"></p><button class="retry" hidden>重试连接与保存</button>
         </div>
       </section>`;
       const $ = selector => shadow.querySelector(selector);
       elements = { panel: $('.panel'), launcher: $('.launcher'), launcherState: $('.launcher-state'), title: $('.session'),
-        state: $('.state'), stateText: $('.state-text'), mark: $('.mark'), pause: $('.pause'), end: $('.end'),
+        state: $('.state'), stateText: $('.state-text'), mark: $('.mark'), region: $('.region'), pause: $('.pause'), end: $('.end'),
         form: $('form'), comment: $('textarea'), submit: $('.submit'), cancel: $('.cancel'), status: $('[role=status]'), error: $('[role=alert]'), retry: $('.retry') };
       function click(selector, action) { $(selector).onclick = event => { if (event.isTrusted) action(); }; }
       click('.collapse', () => { collapsed = true; render(); elements.launcher.focus(); });
-      click('.launcher', () => { collapsed = false; render(); elements.mark.focus(); });
+      click('.launcher', () => { collapsed = false; render(); elements.region.focus(); });
       click('.mark', () => openMarker());
       click('.pick', () => openMarker('pick'));
       click('.region', () => openMarker(true));
@@ -62,9 +63,9 @@ globalThis.TraceOverlay = {
       click('.pause', () => operate(() => send({ kind: 'overlay-control', action: state.status === 'paused' ? 'resume' : 'pause' })));
       click('.end', () => { if (confirm('结束当前测试会话？结束后将停止采集，已有问题仍可在工作台整理。')) operate(() => send({ kind: 'overlay-control', action: 'stop' })); });
       click('.retry', () => operate(async () => {
-        await send({ kind: 'overlay-control', action: 'retry' }); elements.status.textContent = '连接已恢复，待保存事件已处理。';
+        await send({ kind: 'overlay-control', action: 'retry' }); elements.status.textContent = '已重新连接，待保存记录已处理。';
       }));
-      click('.cancel', () => { TraceSelection.clearLock(); marker = null; targetIssue = null; elements.form.hidden = true; elements.comment.value = ''; elements.status.textContent = '已取消这次标记。'; render(); elements.mark.focus(); });
+      click('.cancel', () => { TraceSelection.clearLock(); marker = null; targetIssue = null; elements.form.hidden = true; elements.comment.value = ''; elements.status.textContent = '已取消。'; render(); elements.mark.focus(); });
       elements.form.onsubmit = event => { event.preventDefault(); if (event.isTrusted) saveMarker(); };
       elements.comment.onkeydown = event => {
         if (!event.isTrusted) return;
@@ -106,13 +107,13 @@ globalThis.TraceOverlay = {
         if (regionMode) {
           host.style.setProperty('visibility','hidden','important');
           try { if (regionMode === 'pick') target = await TraceSelection.pick(); else region = await TraceSelection.select(); } finally { host.style.removeProperty('visibility'); }
-          if (!region && !target) { elements.status.textContent = '已取消选择，原备注保留。'; return; }
+          if (!region && !target) { elements.status.textContent = '已取消选择，备注保留。'; return; }
         }
         if (target) TraceSelection.lock(target); else TraceSelection.clearLock();
-        elements.status.textContent = '正在保存现场截图…';
+        elements.status.textContent = '正在截图…';
         const result = await send({ kind: 'overlay-mark', region, target }); marker = result.marker;
         elements.form.hidden = false;
-        elements.status.textContent = marker.warning ? marker.warning + '。仍可保存文字标记。' : targetIssue ? `补充到“${targetIssue.title}”，写下这张图的备注。` : '截图已保存，填写备注后保存。';
+        elements.status.textContent = marker.warning ? marker.warning + '。可以仅保存备注。' : targetIssue ? `补充到“${targetIssue.title}”，请输入备注。` : '截图已保存，填写备注后保存。';
         elements.comment.focus();
       });
     }
@@ -122,7 +123,7 @@ globalThis.TraceOverlay = {
         const result = await send({ kind: 'finish-mark', marker, issueId: targetIssue?.id, comment: elements.comment.value });
         TraceSelection.clearLock(); lastIssue = result.issue; targetIssue = null;
         marker = null; elements.comment.value = ''; elements.form.hidden = true; elements.error.textContent = ''; elements.retry.hidden = true;
-        elements.status.textContent = '标记已保存，可继续测试。问题编号：' + result.issue.id.slice(0, 10); elements.mark.focus();
+        elements.status.textContent = '已保存。'; elements.region.focus();
       });
     }
     return {
@@ -142,7 +143,7 @@ globalThis.TraceOverlay = {
       display(visible) {
         if (!state.active) return;
         collapsed = visible == null ? !collapsed : !visible; render();
-        (collapsed ? elements.launcher : marker ? elements.comment : elements.mark).focus();
+        (collapsed ? elements.launcher : marker ? elements.comment : elements.region).focus();
       },
       async captureVisibility(hidden) {
         host?.toggleAttribute('data-capturing', hidden);
