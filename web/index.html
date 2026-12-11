@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>测试留痕 · 本地工作台</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+<a class="skip" href="#main">跳到测试内容</a>
+<div class="workspace">
+  <aside class="sidebar" aria-label="测试会话">
+    <a class="brand" href="/"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect x="3" y="3" width="22" height="22" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 14h4l2-5 3 10 2-5h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>测试留痕</span></a>
+    <p class="sidebar-note">你的现场记录，保存在本机。</p>
+    <button id="new-session" class="primary wide">新建测试会话 <span aria-hidden="true">＋</span></button>
+    <div class="section-heading"><h2>测试会话</h2><button id="refresh" class="text-button">刷新</button></div>
+    <nav id="sessions" aria-label="会话列表"></nav>
+    <details class="connection"><summary>连接浏览器扩展</summary><p>仅网页内快捷框选需要扩展。Chrome 打开 chrome://extensions，开启开发者模式，点击“加载已解压的扩展程序”，选择下面目录；Edge 使用 edge://extensions。扩展不会自动安装到浏览器。</p><label>扩展目录<input id="extension-directory" readonly></label><button id="copy-extension-path">复制扩展目录</button><p>打开已安装的扩展，粘贴以下地址和配对码，配对后点击“记录当前标签页”。更新后重新加载扩展，再刷新工作台和被测页。</p><label>本机服务地址<input id="service-url" readonly></label><label>配对码<input id="pair-token" type="password" readonly></label><button id="copy-token">复制配对码</button><p>不装扩展也可使用上方截屏、导入和粘贴。</p></details>
+    <footer>本地工作台 <span class="local-dot" aria-hidden="true"></span><br>工单平台尚未接入</footer>
+  </aside>
+  <main id="main" tabindex="-1">
+    <header class="topbar"><span>测试工作台</span><span id="connection-state" role="status">正在连接本地服务…</span></header>
+    <section class="capture-home" aria-labelledby="capture-heading"><div><h1 id="capture-heading">截一张图，写一句备注</h1><p class="muted">无需填写测试表单。截图和备注会自动整理成可交接的文档。</p></div><div class="actions"><button id="take-screenshot" class="primary">截屏并备注</button><label class="file-button">导入截图<input id="screenshot-file" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="screen">开始屏幕录像</button></div><p class="quiet">也可先用系统截图，再在此页面按 Ctrl/⌘ + V 粘贴。网页内快捷框选需安装扩展；上方截屏、导入和粘贴无需扩展。</p><p id="capture-error" class="error" role="alert" hidden></p><details class="optional"><summary>语音与扩展设置（可选）</summary><div class="actions"><button id="voice">录制语音评论</button></div>
+    <section class="overlay-settings" role="region" aria-label="网页小窗与快捷键">
+      <div class="overlay-settings-heading"><h2>网页小窗</h2><span id="extension-status" class="muted" role="status">正在检查扩展…</span></div>
+      <div class="overlay-settings-row"><p><span id="shortcut-caption">默认显示 / 收起快捷键</span> <kbd id="overlay-shortcut">Alt / ⌥ + Shift + L</kbd></p><button id="show-overlay" disabled>显示小窗</button><button id="extension-connect" class="text-button">连接指引</button></div>
+      <p id="extension-help" class="muted">小窗显示在被测网页。请先连接扩展，再从被测标签页开始采集。</p>
+      <details id="shortcut-settings"><summary>修改快捷键</summary><form id="shortcut-form"><label>小窗快捷键<input id="shortcut-input" readonly placeholder="点击此处，再按下组合键" aria-describedby="shortcut-help"></label><button id="shortcut-save" type="submit" disabled>保存快捷键</button><button id="shortcut-reset" type="button" disabled>恢复默认</button></form><p id="shortcut-help" class="muted">使用 Alt/⌥ 加字母或数字，或 Ctrl/⌘ + Shift 加字母或数字。仅在被测网页生效；与系统或网站冲突时可换一组。</p><p id="mark-shortcut" class="muted"></p></details>
+      <p id="shortcut-error" class="error" role="alert" hidden></p><p id="shortcut-notice" role="status" hidden></p>
+    </section>
+    </details><p id="media-status" class="media-status" role="status">录像按需开启；停止后保存，可在“录屏与语音”中播放、下载和删除。</p></section>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section id="create-panel" class="panel create-panel" hidden aria-labelledby="create-heading">
+      <div class="section-heading"><h1 id="create-heading">开始一次测试</h1><button id="cancel-create">收起</button></div>
+      <p class="muted">记录测试目标，后续每条问题都会带上这些上下文。网页操作请从扩展开始采集。</p>
+      <form id="create-form" class="form-grid"><label class="span-2">记录名称（选填）<input name="title" maxlength="200" placeholder="留空自动按日期命名"></label><label>被测站点（选填）<input name="site" type="url" placeholder="https://"></label><details class="span-2"><summary>更多信息（选填）</summary><label>应用版本<input name="appVersion" placeholder="版本号或提交编号"></label><label>目标代码仓库<input name="repository" placeholder="尚未确定可稍后补充"></label></details><button class="primary">创建本地会话</button></form>
+    </section>
+    <section id="empty" class="empty"><h2>还没有截图记录</h2><p>从上方截屏、导入图片或粘贴截图开始，记录会自动创建。</p><button id="empty-create">手动新建记录</button></section>
+    <section id="session-view" hidden>
+      <div class="session-heading"><div><div class="session-meta"><span id="session-status" class="status"></span><span id="session-time"></span></div><h1 id="session-title"></h1><p id="session-site" class="muted"></p></div><div class="session-actions"><button id="session-pause">暂停</button><button id="session-stop" class="danger-outline">结束会话</button></div></div>
+      <div class="capture-strip"><div><span class="capture-dot" aria-hidden="true"></span><strong id="recording-status">截图与备注</strong><span id="capture-description">网页动作由扩展按需采集</span></div></div>
+      <nav class="tabs" aria-label="会话内容"><button data-tab="issues" aria-selected="true">问题 <span id="issue-count">0</span></button><button data-tab="media" aria-selected="false">录屏与语音</button><button data-tab="timeline" aria-selected="false">时间线</button><details class="advanced-tabs"><summary>高级功能</summary><button data-tab="context" aria-selected="false">任务与测试清单</button><button data-tab="tasks" aria-selected="false">Agent 交接</button></details></nav>
+      <section id="issues-tab"><div class="document-actions"><button id="export-document" class="primary">导出交接文档</button><button id="export-markdown">导出 Markdown</button><button id="export">导出问题包</button><button id="share-open" hidden>发送给同事</button><p class="quiet">自动包含截图、框选和备注。未勾选时导出本次全部记录；问题包另带录像原文件。</p></div><details class="optional"><summary>AI 整理（可选）</summary><div class="issue-toolbar"><p>已配置服务时，可辅助整理。</p><button id="organize">AI 整理</button></div><p id="ai-status" class="muted"></p></details><form id="mark-form" class="quick-mark"><label class="sr-only" for="mark-comment">记录新的观察</label><textarea id="mark-comment" rows="2" required maxlength="12000" placeholder="也可以只写一条备注"></textarea><button>添加问题</button></form><div class="issue-layout"><section class="issue-list-pane" aria-label="问题列表"><div class="section-heading"><label class="select-all"><input id="select-all" type="checkbox"> 全选</label><span id="selection-count" class="muted">未选择</span></div><div id="issues"></div><details class="optional"><summary>交给 MCP Agent（可选）</summary><button id="handoff">创建 Agent 任务</button></details></section><section id="issue-detail" class="issue-detail" aria-label="问题详情"></section></div><section id="drafts"></section></section>
+      <section id="media-tab" hidden><h2>录屏与语音</h2><p class="muted">本次记录的媒体原文件。删除会同时移除问题中的引用，已导出的副本不受影响。</p><div id="media-library"></div></section>
+      <section id="timeline-tab" hidden><div class="section-heading"><h2>操作与证据</h2><span class="muted">按现场时间排列</span></div><p class="muted">标记问题时截图，截图节点内可查看前后30秒的操作（前后各最多5条）。按时间关联，供核实复现过程。</p><p class="quiet">仅采集所选网页主文档的动作和错误，不记录输入原文；请求元数据默认收起。导入图片使用导入时间。</p><ol id="timeline" class="timeline"></ol><details id="network-events" class="optional"><summary>请求元数据</summary><ol id="network-timeline" class="timeline"></ol></details></section>
+      <section id="context-tab" hidden><h2>交接上下文</h2><form id="context-form" class="form-grid"><label>应用版本<input name="appVersion"></label><label>目标代码仓库<input name="repository"></label><label class="span-2">启动与复现方式<textarea name="reproduce" rows="3"></textarea></label><label class="span-2">测试数据取得方式<textarea name="testData" rows="2"></textarea></label><label class="span-2">环境说明<textarea name="environment" rows="2"></textarea></label><label class="span-2">测试清单（每行一个场景）<textarea name="caseTitles" rows="5"></textarea></label><button class="primary">保存上下文与清单</button></form><div id="test-cases"></div></section>
+      <section id="tasks-tab" hidden><h2>Agent 任务</h2><p class="muted">创建任务不会自动启动 Agent。通过官方 MCP 客户端读取、领取并回传。修复回传后进入待回归，由你确认回归结果。</p><div id="tasks"></div></section>
+    </section>
+  </main>
+</div>
+<dialog id="screenshot-dialog" aria-labelledby="screenshot-heading"><div class="section-heading"><h2 id="screenshot-heading">截图与备注</h2><button id="screenshot-cancel" type="button">取消</button></div><p id="screenshot-target">在截图上拖动框选重点，再写一句备注。</p><div class="screenshot-stage"><canvas id="screenshot-canvas" aria-label="截图框选画布"></canvas></div><div class="actions"><button id="screenshot-undo" type="button">撤销框选</button><span id="screenshot-count" role="status">0处框选</span></div><form id="screenshot-form"><label>备注<textarea id="screenshot-note" required maxlength="12000" rows="3" placeholder="描述看到的问题或希望修改的地方"></textarea></label><p id="screenshot-error" role="alert" class="error" hidden></p><button id="screenshot-save" class="primary">保存截图与备注</button></form></dialog>
+<dialog id="evidence-dialog"><div class="section-heading"><h2 id="evidence-title">查看证据</h2><button id="close-evidence">关闭</button></div><p id="evidence-note" class="muted"></p><div id="evidence-content"></div><div id="annotation-tools" hidden><p>在图片上拖动圈画；也可用下面的百分比坐标添加方框。原图保留。</p><div class="annotation-inputs"><label>横向%<input id="rect-x" type="number" min="0" max="100" value="10"></label><label>纵向%<input id="rect-y" type="number" min="0" max="100" value="10"></label><label>宽度%<input id="rect-w" type="number" min="1" max="100" value="30"></label><label>高度%<input id="rect-h" type="number" min="1" max="100" value="20"></label></div><div class="actions"><button id="add-rectangle">添加圈画</button><button id="clear-annotations">清空圈画</button><button id="save-annotations" class="primary">保存圈画</button></div></div></dialog>
+<dialog id="share-dialog" aria-labelledby="share-title">
+  <header class="share-heading"><h2 id="share-title">发送给同事</h2><button id="share-close" aria-label="关闭发送面板">关闭</button></header>
+  <p id="share-context" class="muted"></p>
+  <p id="share-status" role="status"></p>
+  <section id="share-compose"><h3>发送到</h3><div id="share-targets"></div><label>补充说明（选填）<textarea id="share-note" rows="2" maxlength="2000"></textarea></label>
+  <details><summary>附带录音或录像（默认不发送）</summary><div id="share-media"></div></details>
+  <button id="share-preview-button" class="primary">预览发送内容</button></section>
+  <section id="share-preview" hidden><h3>本次发送预览</h3><pre id="share-preview-text"></pre><div id="share-screenshots"></div><ul id="share-files"></ul><p id="share-size" class="muted"></p><div class="actions"><button id="share-send" class="primary">确认发送</button><button id="share-edit">返回修改</button></div></section>
+  <details id="share-settings"><summary>账号与常用同事设置（首次填写）</summary><form id="share-settings-form">
+    <p class="muted">凭据仅保存在本机。邮件需启用SMTP；钉钉需企业内部应用与机器人消息权限。</p>
+    <fieldset><legend>邮件 SMTP</legend><div class="share-fields">
+    <label>服务器<input name="host" autocomplete="off" placeholder="smtp.example.com"></label><label>端口<input name="port" type="number" min="1" max="65535" value="465"></label>
+    <label>连接方式<select name="mode"><option value="tls">TLS（通常465）</option><option value="starttls">STARTTLS（通常587）</option></select></label><label>发件邮箱<input name="from" type="email"></label><label>登录账号<input name="user" autocomplete="off"></label><label>授权码<input name="password" type="password" autocomplete="new-password" placeholder="留空保留已保存的授权码"></label>
+    </div><label class="share-check"><input name="clearPassword" type="checkbox">清除已保存的授权码</label><p id="share-smtp-state" class="muted"></p></fieldset>
+    <fieldset><legend>钉钉企业内部应用</legend><div class="share-fields"><label>AppKey<input name="appKey" autocomplete="off"></label><label>AppSecret<input name="appSecret" type="password" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label><label>机器人标识 robotCode<input name="robotCode"></label></div><label class="share-check"><input name="clearSecret" type="checkbox">清除已保存的密钥</label><p id="share-ding-state" class="muted"></p></fieldset>
+    <fieldset><legend>常用同事</legend><div id="share-contact-rows"></div><button type="button" id="share-add-contact">添加同事</button></fieldset>
+    <fieldset><legend>常用钉钉群</legend><p class="muted">机器人需可访问目标群；群会话标识为 openConversationId。</p><div id="share-group-rows"></div><button type="button" id="share-add-group">添加群</button></fieldset>
+    <button class="primary">保存设置</button>
+  </form></details>
+  <details><summary>最近发送记录</summary><div id="share-history"></div></details>
+</dialog>
+<script type="module" src="app.js"></script>
+<script type="module" src="shortcuts.js"></script>
+</body></html>

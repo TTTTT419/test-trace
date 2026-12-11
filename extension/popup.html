@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>测试留痕</title><link rel="stylesheet" href="popup.css"></head>
+<body><header><h1>测试留痕</h1><a id="workbench" target="_blank" rel="noreferrer">打开工作台</a></header>
+<p id="status" role="status">读取采集状态…</p><p id="error" role="alert"></p>
+<details id="pairing"><summary>连接本机服务</summary><form id="pair-form"><label>服务地址<input id="base-url" value="http://127.0.0.1:4317" required></label><label>工作台配对码<input id="token" type="password" required autocomplete="off"></label><button>保存并配对</button></form></details>
+<form id="start-form"><label>会话<select id="existing-session"><option value="">新建测试会话</option></select></label><label>名称（可不填，自动使用网页标题）<input id="title" placeholder="自动使用当前网页标题" maxlength="200"></label><button class="primary">记录当前标签页</button></form>
+<section id="controls" hidden><p id="scope"></p><div class="actions"><button id="pause">暂停记录</button><button id="stop">结束会话</button><button id="retry">重试保存</button></div><form id="mark-form"><label>发现了什么<textarea id="comment" required placeholder="描述实际看到的现象" maxlength="12000"></textarea></label><button class="primary">截图并标记问题</button></form><p>快捷标记：⌥ / Alt + Shift + M</p></section>
+<footer>仅记录所选标签页。不保存输入原文。截图可能包含页面中的敏感内容，请在导出前检查。录像在工作台按需开启。</footer><script type="module" src="popup.js"></script></body></html>

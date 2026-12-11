@@ -1,0 +1,36 @@
+name: 问题反馈
+description: 提交可复现的问题，请使用合成或脱敏资料。
+title: "[问题] "
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: 使用环境
+      description: 项目与扩展版本、操作系统、Node.js 和浏览器版本。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开工作台开始，说明点击了什么、实际看到什么。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 合成或脱敏证据
+      description: 可附错误文字和截图；不要粘贴配对码、连接文件、真实客户资料或完整运行目录。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 资料检查
+      options:
+        - label: 我已去除凭据、个人信息和业务敏感内容。
+          required: true

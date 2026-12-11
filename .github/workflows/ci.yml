@@ -1,0 +1,61 @@
+name: 项目检查
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 运行完整浏览器和扩展验收
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Node.js ${{ matrix.node }} 自动检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: 安装锁定依赖
+        run: npm ci
+      - name: 语法检查
+        run: npm run check
+      - name: 单元、接口和 MCP 验证
+        run: npm test
+      - name: 高危依赖检查
+        if: matrix.node == 24
+        run: npm audit --audit-level=high
+
+  browser:
+    name: 完整浏览器与扩展验收
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: 安装锁定依赖
+        run: npm ci
+      - name: 安装测试浏览器和系统依赖
+        run: npx playwright install --with-deps chromium
+      - name: 运行真实扩展、截图和录制测试
+        run: xvfb-run -a npm run test:browser -- --timeout=180000

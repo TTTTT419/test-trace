@@ -1,0 +1,35 @@
+{
+  "name": "test-trace",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "check": "node scripts/check.js",
+    "mcp": "node mcp/server.js",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "nodemailer": "^10.6.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "面向 AI 交接的网页截图、标注与测试取证工具，仅限许可允许的非商业用途。",
+  "author": "TTTTT419",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TTTTT419/test-trace.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TTTTT419/test-trace/issues"
+  },
+  "homepage": "https://github.com/TTTTT419/test-trace#readme"
+}

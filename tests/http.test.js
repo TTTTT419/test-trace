@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createApplication } from '../server/app.js';
+import { testDirectory } from './helpers.js';
+test('HTTP来源、配对认证、禁止任意网页写入及真实并发领取', async t => {
+  const { server, store } = createApplication({ dataDir: testDirectory(), aiConfig: {} });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const request = (route, data, extra = {}) => fetch(base + '/api' + route, { method: data == null ? 'GET' : 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${store.state.token}`, 'x-trace-client': 'workbench', ...extra }, ...(data == null ? {} : { body: JSON.stringify(data) }) });
+  assert.equal((await fetch(base + '/api/bootstrap')).status, 403);
+  assert.equal((await fetch(base + '/api/bootstrap', { headers: { 'x-trace-bootstrap': '1', origin: 'https://evil.test' } })).status, 403);
+  assert.equal((await request('/sessions', { title: '恶意来源' }, { origin: 'https://evil.test' })).status, 403);
+  assert.equal((await request('/sessions', { title: '错误凭证' }, { authorization: 'Bearer wrong' })).status, 401);
+  const rebound = await new Promise((resolve, reject) => {
+    const r = http.request(base + '/api/sessions', { headers: { host: 'evil.test:4317' } }, response => { response.resume(); resolve(response.statusCode); });
+    r.on('error', reject); r.end();
+  });
+  assert.equal(rebound, 403);
+  const extension = 'a'.repeat(32), extensionHeaders = { origin: `chrome-extension://${extension}`, 'x-trace-extension': extension, 'x-trace-client': 'extension' };
+  assert.equal((await request('/sessions', null, extensionHeaders)).status, 403);
+  assert.equal((await request('/pair', {}, extensionHeaders)).status, 200);
+  assert.equal((await request('/sharing/settings', null, extensionHeaders)).status, 403);
+  assert.equal((await request('/sharing/settings', null, {'x-trace-client':'mcp'})).status, 403);
+  assert.equal((await request('/sharing/send', {previewId:'伪造'}, {origin:'https://evil.test'})).status, 403);
+  assert.equal((await request('/sharing/settings', null)).status, 200);
+  const session = await (await request('/sessions', { title: 'HTTP合成验证' }, extensionHeaders)).json(), sid = session.session.id;
+  const issue = store.markIssue(sid, { comment: '合成问题' }); store.updateIssue(sid, issue.id, { revision: 1, confirmationStatus: '已确认缺陷' });
+  const [task] = store.createTasks(sid, [issue.id]);
+  const responses = await Promise.all(['甲', '乙'].map(claimant => request(`/tasks/${task.id}/claim`, { claimant })));
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  store.setStatus(sid, 'ended'); assert.equal((await request(`/sessions/${sid}/events`, { events: [{ clientId: 'late', type: 'click' }] }, extensionHeaders)).status, 409);
+});

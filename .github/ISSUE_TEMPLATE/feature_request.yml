@@ -1,0 +1,17 @@
+name: 功能建议
+description: 说明你想节省哪一步操作或解决什么问题。
+title: "[建议] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 当前的问题
+      description: 描述使用场景与目前额外花费的步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的使用方式
+    validations:
+      required: true

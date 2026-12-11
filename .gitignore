@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+.ai_outputs/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.comet/
+.vscode/
+.idea/

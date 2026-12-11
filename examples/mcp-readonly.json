@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "test-trace-results": {
+      "command": "/你的Node路径/node",
+      "args": ["/你的项目路径/test-trace/mcp/server.js"],
+      "env": {
+        "TRACE_MCP_READ_ONLY": "1"
+      }
+    }
+  }
+}
