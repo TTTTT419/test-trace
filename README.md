@@ -1,10 +1,20 @@
 # 测试留痕 · Test Trace
 
-记录网页问题，保存截图和备注，导出文档或交给 AI 查看。
+在网页上点选有问题的元素，写下备注。保存后可导出图文记录，或复制修复指令，交给能访问项目源码的 AI 助手。
 
-测试留痕由本地工作台、可选的 Chrome/Edge 扩展和官方协议 MCP 服务组成。基础截图整理不需要 AI 服务或账户；网页内小窗、快捷框选和操作时间线需要安装扩展。
+工作台在本机运行，整理截图无需 AI 服务或账户。网页小窗、快捷框选和操作时间线需要 Chrome 或 Edge 扩展。配合 MCP 和 [`$test-trace` Skill](docs/Skill使用.md)，可以按问题编号查看证据、定位相关代码并回归验证。
 
-**许可：PolyForm Noncommercial 1.0.0。** 本项目允许许可范围内的非商业使用、学习、修改和分发，商业用途不在默认授权范围。这是源码可用项目，不是允许商业使用的 OSI 开源项目。完整条款见 [LICENSE](LICENSE)，中文解释见 [许可说明](docs/许可说明.md)。第三方组件保留各自许可。
+**源码可用，仅限许可允许的非商业用途。** 项目及随附 Skill 采用 PolyForm Noncommercial 1.0.0。完整条款见 [LICENSE](LICENSE)，中文解释见 [许可说明](docs/许可说明.md)。第三方组件保留各自许可。
+
+## 下载 0.5.0
+
+| 下载 | 适合谁 |
+| --- | --- |
+| [完整源码包](https://github.com/TTTTT419/test-trace/releases/download/v0.5.0/test-trace-0.5.0-source.zip) | 首次安装。含工作台、本地服务、扩展、MCP 和 Skill，下载这一个包即可 |
+| [浏览器扩展](https://github.com/TTTTT419/test-trace/releases/download/v0.5.0/test-trace-extension-0.5.0.zip) | 已运行 0.5.0 本地服务，只需安装或更新扩展 |
+| [独立 Skill](https://github.com/TTTTT419/test-trace/releases/download/v0.5.0/test-trace-skill-0.5.0.zip) | 已有留痕服务和 MCP，想在 AI 客户端中使用 `$test-trace` |
+
+[发布说明](https://github.com/TTTTT419/test-trace/releases/tag/v0.5.0) · [SHA-256 校验文件](https://github.com/TTTTT419/test-trace/releases/download/v0.5.0/SHA256SUMS.txt) · [升级说明](docs/使用说明.md)
 
 ![本地工作台演示](docs/assets/workbench.png)
 
@@ -20,10 +30,6 @@
 - 删除单条记录或整组历史，也可勾选后批量删除。图片、语音和录像均有独立的红色删除按钮。
 - 明确启动录音或录像，在独立页面播放、下载和删除；转写不可用时仍保留原音频。
 - 让支持 MCP 的 AI 客户端直接读取问题、备注、截图和操作线索；可选任务领取、回传与人工回归。
-
-## 下载当前版本
-
-[0.4.1 下载页](https://github.com/TTTTT419/test-trace/releases/tag/v0.4.1)提供完整源码包、浏览器扩展包和 SHA256 校验文件。工作台需要完整源码；扩展包需配合本地服务使用。
 
 ## 快速开始
 
@@ -48,7 +54,7 @@ npm start
 
 ## 安装网页扩展（可选）
 
-扩展 0.4.1 通过加载已解压目录安装，当前未发布到浏览器商店。
+扩展 0.5.0 通过加载已解压目录安装，当前未发布到浏览器商店。
 
 1. 保持本地服务运行。Chrome 打开 `chrome://extensions`；Edge 打开 `edge://extensions`。
 2. 开启开发者模式，点击“加载已解压的扩展程序”，选择源码中的 `extension/`，或扩展下载包里的同名目录。
@@ -68,7 +74,23 @@ npm start
 
 ![时间线关联截图与操作](docs/assets/timeline.png)
 
-## 让 AI 直接读取结果（可选）
+## 把某条问题交给 AI（可选）
+
+1. [安装 Skill](docs/Skill使用.md)，在能访问被测项目的客户端接入下方的 MCP 服务。
+2. 在网页小窗保存备注，或在工作台打开已有问题。点“复制修复指令”。
+3. 在**被测项目**的对话里粘贴并发送。修改备注或补图后，请重新复制。
+
+![网页小窗保存后复制修复指令](docs/assets/skill-overlay.png)
+
+复制的内容只包含技能名、处理要求和编号。下面的编号仅作示例。
+
+```text
+$test-trace 修复并验证这条留痕 sessionId=S-001 issueId=I-001 revision=2
+```
+
+只想看结果时，输入 `$test-trace 查看最新一组留痕，定位问题，不改代码`。需要修改时，助手还需能访问目标源码和测试环境。遇到同名按钮，要结合截图、路由与事件处理逻辑确认位置。
+
+### 连接 MCP
 
 先启动本地服务，再在支持 stdio MCP 的客户端添加自定义服务。把下列两个路径替换成你自己的 Node.js 可执行文件和项目绝对路径：
 
@@ -88,7 +110,7 @@ npm start
 
 `mcp/server.js` 默认读取同一项目下的 `.ai_outputs/runtime/connection.json`，不用把配对码粘进配置。更改数据目录时再显式设置 `TRACE_CONNECTION_FILE`。完整步骤和读写模式见 [MCP 接入](docs/MCP接入.md)，通用配置文件见 [examples/mcp-readonly.json](examples/mcp-readonly.json)。
 
-可以对 AI 说：“读取测试留痕的最新结果，取完所有分页并查看相关截图，再按我的要求分析。”MCP 本身不启动其他 Agent，也不直接修改被测项目。当前没有自动把截图中的区域映射到组件或源码行。
+只读模式支持取证和查看截图，关闭任务领取与回传。被测项目的文件写入权限由 AI 客户端单独控制。复制指令不会自动发送、创建任务或启动其他 Agent。
 
 ## 数据与隐私
 
@@ -114,10 +136,9 @@ GitHub Actions 配置见 [.github/workflows/ci.yml](.github/workflows/ci.yml)；
 
 ## 当前边界与计划
 
-当前版本提供截图标注、现场记录和交接。以下能力仍在计划中：
+点选元素时，如果页面提供开发标记，记录中可保留相对文件名和行列号。缺少标记时，Skill 可以按元素 ID、测试属性或名称寻找候选位置。仅凭截图无法保证找到对应组件。回归对比图只显示像素变化，功能是否恢复还需实际操作验证。
 
-- 在自己的项目中把元素关联到组件和源码位置。
-- 浏览器商店分发与更多系统、浏览器的正式兼容验证。
+浏览器商店分发和更多系统、浏览器的正式兼容验证仍在计划中。
 
 没有配置真实 AI 整理服务、维护平台或目标业务仓库时，只提供已实现的本地流程与 MCP 接口，不代表已经完成真实业务修复。
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "测试留痕",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "记录所选标签页的人工操作、问题标记和截图，保存到本机工作台。",
   "permissions": [
     "storage",

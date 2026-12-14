@@ -1,0 +1,4 @@
+interface:
+  display_name: "测试留痕"
+  short_description: "读取指定截图和备注，定位网页组件，在被测项目中修复并回归"
+  default_prompt: "用 $test-trace 查看最新一组测试留痕，核对截图和备注并定位问题。"

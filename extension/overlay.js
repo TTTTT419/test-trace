@@ -24,7 +24,8 @@ globalThis.TraceOverlay = {
         .dot{width:7px;height:7px;border-radius:50%;background:#dedee2;flex-shrink:0}.paused .dot{background:#dec78f}
         .primary{background:#dedee2;color:#202022;border-color:#dedee2;font-weight:600}.primary:hover{background:#f0f0f2}.primary:active{background:#bcbcc2}
         .region{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;min-height:36px}
-        .capture-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.capture-tools button{font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}.supplement{width:100%;margin-top:8px}
+        .capture-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.capture-tools button{font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
+        .instruction{height:86px;margin-top:6px;font-size:12px;overflow-wrap:anywhere}
         svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
         .controls{display:flex;gap:12px;margin-top:10px;padding-top:8px;border-top:1px solid #3e3e41}.controls button{flex:1;font-size:13px;border-color:transparent;background:transparent;min-height:30px}.controls button:hover{background:#464649}.end{color:#ffaaaa}
         form{position:fixed;left:0;top:0;width:min(360px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;margin:0;background:#2b2b2e;border-radius:12px;box-shadow:0 12px 40px #00000080}
@@ -47,7 +48,11 @@ globalThis.TraceOverlay = {
           <p class="session"></p><p class="state"><span class="dot"></span><span class="state-text"></span></p>
           <button class="primary region"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>框选截图</button>
           <div class="capture-tools"><button class="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7Z"/></svg>点选元素</button><button class="mark" title="截取当前可见页面">页面截图</button></div>
-          <button class="supplement" hidden>继续补图</button>
+          <div class="capture-tools saved-tools" hidden>
+            <button class="supplement">继续补图</button>
+            <button class="copy-repair" title="复制后粘贴到被测项目的对话中">复制修复指令</button>
+          </div>
+          <textarea class="instruction" aria-label="手动复制修复指令" readonly hidden></textarea>
           <div class="controls"><button class="pause">暂停记录</button><button class="end">结束会话</button></div>
           <form role="dialog" aria-labelledby="trace-comment-title" hidden>
             <div class="composer-titlebar"><h2 id="trace-comment-title">问题描述</h2><button class="dismiss" type="button" aria-label="收起备注">收起</button></div>
@@ -62,7 +67,7 @@ globalThis.TraceOverlay = {
       const $ = selector => shadow.querySelector(selector);
       elements = { panel: $('.panel'), launcher: $('.launcher'), launcherState: $('.launcher-state'), title: $('.session'),
         state: $('.state'), stateText: $('.state-text'), mark: $('.mark'), region: $('.region'), pause: $('.pause'), end: $('.end'),
-        form: $('form'), comment: $('textarea'), submit: $('.submit'), cancel: $('.cancel'), context: $('.composer-context'), composerStatus: $('.composer-status'), composerError: $('.composer-error'), status: $('[role=status]'), error: $('[role=alert]'), retry: $('.retry') };
+        form: $('form'), comment: $('#trace-page-comment'), submit: $('.submit'), cancel: $('.cancel'), context: $('.composer-context'), composerStatus: $('.composer-status'), composerError: $('.composer-error'), status: $('[role=status]'), error: $('[role=alert]'), retry: $('.retry') };
       function click(selector, action) { $(selector).onclick = event => { if (event.isTrusted) action(); }; }
       click('.collapse', () => { collapsed = true; render(); elements.launcher.focus(); });
       click('.launcher', () => { collapsed = false; render(); (marker ? elements.comment : elements.region).focus(); });
@@ -71,6 +76,20 @@ globalThis.TraceOverlay = {
       click('.pick', () => openMarker('pick'));
       click('.region', () => openMarker(true));
       click('.supplement', () => openMarker(true, lastIssue));
+      click('.copy-repair', async () => {
+        if (busy || marker || !lastIssue) return;
+        const issue = lastIssue, status = elements.status, field = $('.instruction');
+        const instruction = `$test-trace 修复并验证这条留痕 sessionId=${state.sessionId} issueId=${issue.id} revision=${issue.revision}`;
+        field.hidden = true;
+        try {
+          await navigator.clipboard.writeText(instruction);
+          if (lastIssue === issue && !marker) status.textContent = '已复制，粘贴到被测项目的对话中。';
+        } catch {
+          if (lastIssue !== issue || marker) return;
+          status.textContent = '请手动复制选中的指令。';
+          field.value = instruction; field.hidden = false; field.select();
+        }
+      });
       click('.pause', () => operate(() => send({ kind: 'overlay-control', action: state.status === 'paused' ? 'resume' : 'pause' })));
       click('.end', () => { if (confirm('结束当前测试会话？结束后将停止采集，已有问题仍可在工作台整理。')) operate(() => send({ kind: 'overlay-control', action: 'stop' })); });
       click('.retry', () => operate(async () => {
@@ -109,7 +128,8 @@ globalThis.TraceOverlay = {
       elements.stateText.textContent = label + (state.pendingCount ? ` · ${state.pendingCount}条待保存` : ' · 仅当前标签页');
       elements.pause.textContent = state.status === 'paused' ? '继续记录' : '暂停记录';
       for (const control of [elements.mark, host.shadowRoot.querySelector('.region'), host.shadowRoot.querySelector('.pick'), host.shadowRoot.querySelector('.supplement'), elements.pause, elements.end, elements.submit, elements.retry, elements.cancel]) control.disabled = busy;
-      host.shadowRoot.querySelector('.supplement').hidden = !lastIssue || Boolean(marker);
+      host.shadowRoot.querySelector('.saved-tools').hidden = !lastIssue || Boolean(marker);
+      host.shadowRoot.querySelector('.copy-repair').disabled = busy;
       elements.mark.disabled ||= state.status !== 'recording'; elements.submit.disabled ||= state.status !== 'recording';
       for (const selector of ['.region', '.supplement', '.pick']) host.shadowRoot.querySelector(selector).disabled ||= state.status !== 'recording';
       elements.error.textContent = state.error ? '连接或保存失败：' + state.error : failure;
@@ -130,6 +150,7 @@ globalThis.TraceOverlay = {
       collapsed = false; render();
       if (marker && !regionMode) { elements.form.hidden = false; elements.comment.focus(); return; }
       await operate(async () => {
+        host.shadowRoot.querySelector('.instruction').hidden = true;
         if (!marker) targetIssue = issue;
         let region, target, anchor;
         if (regionMode) {
@@ -151,6 +172,7 @@ globalThis.TraceOverlay = {
       if (!marker || !elements.comment.reportValidity()) return;
       await operate(async () => {
         const result = await send({ kind: 'finish-mark', marker, issueId: targetIssue?.id, comment: elements.comment.value });
+        if (!state.active || marker?.sessionId !== state.sessionId) return;
         TraceSelection.clearLock(); lastIssue = result.issue; targetIssue = null;
         marker = null; composerAnchor = null; elements.comment.value = ''; elements.form.hidden = true; elements.error.textContent = ''; elements.retry.hidden = true;
         elements.status.textContent = '已保存。'; elements.region.focus();

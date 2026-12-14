@@ -22,7 +22,9 @@ export function handoffDocument(store, sid, issueIds) {
     }
     for (const o of observations.filter(o => o.target)) {
       const t = o.target, label = o.intent === 'change' ? '请求修改' : '标注问题';
-      const location = `${label} · ${t.tag} · ${t.name} · ${t.selector} · ${t.boundary} · 视口 ${t.viewport.width}×${t.viewport.height} · 滚动 ${t.scroll.x},${t.scroll.y}`;
+      const hint = t.sourceHint;
+      const source = hint ? ' · 源码线索 ' + [hint.file, hint.line, hint.column].filter(Boolean).join(':') : '';
+      const location = `${label} · ${t.tag} · ${t.name} · ${t.selector} · ${t.boundary} · 视口 ${t.viewport.width}×${t.viewport.height} · 滚动 ${t.scroll.x},${t.scroll.y}${source}`;
       lines.push('### 元素定位（现场线索，非源码映射）', '', md(location), '', `框选：${JSON.stringify(t.rect)}`, '');
       details += `<h3>元素定位（现场线索，非源码映射）</h3><p>${html(location)}</p>`;
     }

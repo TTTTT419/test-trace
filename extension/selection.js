@@ -20,6 +20,24 @@ globalThis.TraceSelection = {
   }
 };
 
+// 只查看点选节点上公开的开发标记，不读取组件实例、表单内容或页面源码。
+TraceSelection.sourceHint = function (element) {
+  for (const attr of ['data-v-inspector', 'data-react-source', 'data-source', 'data-source-file']) {
+    const raw = element.getAttribute(attr);
+    if (!raw || raw.length > 500) continue;
+    const match = raw.replaceAll('\\', '/').match(/^(.+\.(?:vue|[jt]sx?|svelte|html))(?::(\d{1,7})(?::(\d{1,5}))?)?$/i);
+    if (!match) continue;
+    // 开发工具常给出本机绝对路径，仅保留常见项目目录后的相对路径。
+    const path = match[1].replace(/^\.\//, '');
+    const file = /^(?:[A-Za-z]:)?\//.test(path) ? path.replace(/^.*?\/(src|app|pages|components|views)\//, '$1/') : path;
+    if (!/^(?:[\w-]+\/)*[\w-][\w.-]*$/.test(file) || /password|token|secret|cookie|api[_-]?key|\d{9}/i.test(file)) continue;
+    const hint = { file };
+    if (Number(match[2]) > 0) hint.line = Number(match[2]);
+    if (hint.line && Number(match[3]) > 0) hint.column = Number(match[3]);
+    return hint;
+  }
+};
+
 // 点选只保留公开定位属性，不读取表单值或整段页面 HTML。
 TraceSelection.pick = function () {
   this.anchor = null;
@@ -64,7 +82,8 @@ TraceSelection.pick = function () {
       this.selectedElement=selected;
       // 点击位置只用于摆放备注窗，不随元素定位信息保存或外传。
       this.anchor = { x: event.clientX, y: event.clientY };
-      cleanup({tag,role:selected.getAttribute('role')||'',name,selector:selector(selected),boundary,rect:{x:x/innerWidth,y:y/innerHeight,width:w/innerWidth,height:h/innerHeight},viewport:{width:innerWidth,height:innerHeight},scroll:{x:Math.max(0,scrollX),y:Math.max(0,scrollY)}});
+      const sourceHint = boundary === 'dom' && !sensitive ? this.sourceHint(selected) : undefined;
+      cleanup({tag,role:selected.getAttribute('role')||'',name,selector:selector(selected),boundary,sourceHint,rect:{x:x/innerWidth,y:y/innerHeight,width:w/innerWidth,height:h/innerHeight},viewport:{width:innerWidth,height:innerHeight},scroll:{x:Math.max(0,scrollX),y:Math.max(0,scrollY)}});
     };
     const key = event => {if(event.key==='Escape'){stop(event);cleanup(null);}else if(event.key==='ArrowUp'&&selected?.parentElement){stop(event);child=selected;selected=selected.parentElement;draw();}else if(event.key==='ArrowDown'&&child){stop(event);selected=child;child=null;draw();}};
     const down = event => {if(!own(event))stop(event);};

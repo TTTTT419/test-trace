@@ -200,6 +200,22 @@ function renderDetail() {
   extra.append(node('summary', '', '更多操作'), extraBody); extraBody.append(supplement, locate);
   if (images.length) { const annotate = node('button', '', '圈画截图'); annotate.onclick = () => run(() => openEvidence(images[0], issue)); quickActions.append(annotate); }
   if (images.length) quickActions.append(copyImageButton(images[0], issue, images.length > 1 ? '复制第1张问题图' : '复制问题图'));
+  const repair = node('button', '', '复制修复指令');
+  repair.title = '复制后粘贴到被测项目的对话中';
+  repair.onclick = async () => {
+    if (dirty) { notice('请先保存当前备注', true); return; }
+    const instruction = `$test-trace 修复并验证这条留痕 sessionId=${session.session.id} issueId=${issue.id} revision=${issue.revision}`;
+    try {
+      await navigator.clipboard.writeText(instruction);
+      notice('已复制，粘贴到被测项目的对话中。');
+    } catch {
+      notice('请手动复制选中的指令。');
+      const field = node('textarea');
+      field.readOnly = true; field.value = instruction; field.setAttribute('aria-label', '手动复制修复指令');
+      $('#notice').append(field); field.select();
+    }
+  };
+  quickActions.append(repair);
   const remove = node('button', 'delete-button', '删除记录');
   remove.onclick = () => run(async () => {
     requireDeleteReady();
@@ -243,6 +259,8 @@ function renderDetail() {
       if (o.comment !== issue.actual) card.append(node('p', 'evidence-comment', o.comment));
       if (o.target) {
         const location = node('details', 'location-details'); location.append(node('summary', '', '元素定位信息'), node('p', 'target-location', `${o.intent === 'change' ? '请求修改' : '标注问题'} · ${o.target.tag} · ${o.target.name} · ${o.target.selector || o.target.boundary}`)); card.append(location);
+        const hint = o.target.sourceHint;
+        if (hint) location.append(node('p', 'target-location', '源码线索 · ' + [hint.file, hint.line, hint.column].filter(Boolean).join(':')));
       }
     }
     const actions = node('div', 'actions');

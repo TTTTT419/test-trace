@@ -52,6 +52,36 @@ test('MCP直接提取问题结果、逐图备注与附近操作，分页明确�
   assert.equal((await call('get_test_results', { sessionId: sid, limit: 0 })).isError, true);
 });
 
+test('修复指令只取指定修订和关联截图，拒绝错组、过期和已删除的记录', async t => {
+  const { store, connect } = await resultFixture(t);
+  const sid = store.createSession({ title: '点选交接', synthetic: true }).session.id;
+  const shared = store.addEvidence(sid, { mimeType: 'image/png', base64: png });
+  const unrelated = store.addEvidence(sid, { mimeType: 'image/png', base64: png });
+  const other = store.markIssue(sid, { comment: '不应取到的备注', evidenceIds: [shared.id, unrelated.id] });
+  store.annotate(sid, other.id, { evidenceId: shared.id, rects: [{ x: 0, y: 0, width: .4, height: .2 }] });
+  const issue = store.markIssue(sid, { comment: '保存后提示没有消失', evidenceIds: [shared.id] });
+  const empty = store.createSession({ title: '刚开的空会话' });
+  const { call } = await connect({ TRACE_MCP_READ_ONLY: '1' });
+  const pin = { sessionId: sid, issueId: issue.id, revision: issue.revision };
+  const result = await call('get_test_results', pin);
+  assert.equal(result.isError, undefined);
+  const view = result.structuredContent;
+  assert.deepEqual(view.issues.map(i => i.id), [issue.id]);
+  assert.equal(view.page.nextOffset, null);
+  assert.equal(view.summary.observationCount, 1);
+  assert.deepEqual(view.evidence.map(e => e.id), [shared.id]);
+  assert.deepEqual(view.evidence[0].annotations, []);
+  assert.ok(!JSON.stringify(view).includes(other.id));
+  for (const args of [{ issueId: issue.id }, { sessionId: sid, revision: 1 }, { ...pin, sessionId: empty.session.id }, { ...pin, offset: 1 }]) {
+    assert.equal((await call('get_test_results', args)).isError, true);
+  }
+  store.updateIssue(sid, issue.id, { revision: 1, actual: '更新后的备注' });
+  assert.equal((await call('get_test_results', pin)).isError, true);
+  assert.equal((await call('get_test_results', { ...pin, revision: 2 })).structuredContent.issues[0].actual, '更新后的备注');
+  store.deleteIssue(sid, issue.id, 2);
+  assert.equal((await call('get_test_results', pin)).isError, true);
+});
+
 test('只读MCP可直接提取限定会话，不能领取或回传且不会改写结果', async t => {
   const { store, connect } = await resultFixture(t), s = store.createSession({ title: '限定读取' }), sid = s.session.id;
   const issue = store.markIssue(sid, { comment: '用户确认的记录' });

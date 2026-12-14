@@ -56,6 +56,16 @@ export function cleanTarget(input) {
   }
   ensure(rect.width > 0 && rect.height > 0 && rect.x + rect.width <= 1.000001 && rect.y + rect.height <= 1.000001, '定位坐标超出截图');
   const result = { rect };
+  const hint = input.sourceHint;
+  if (input.boundary === 'dom' && typeof hint?.file === 'string' && hint.file.length <= 240 &&
+      /^(?:[\w-]+\/)*[\w-][\w.-]*\.(?:vue|[jt]sx?|svelte|html)$/i.test(hint.file) &&
+      !/password|token|secret|cookie|api[_-]?key|\d{9}/i.test(hint.file)) {
+    result.sourceHint = { file: hint.file };
+    if (Number.isSafeInteger(hint.line) && hint.line > 0 && hint.line < 10000000) {
+      result.sourceHint.line = hint.line;
+      if (Number.isSafeInteger(hint.column) && hint.column > 0 && hint.column < 100000) result.sourceHint.column = hint.column;
+    }
+  }
   for (const key of ['tag','role','name','selector','boundary']) result[key] = redactText(input[key], key === 'selector' ? 2000 : 200);
   for (const [key, fields] of [['viewport',['width','height']],['scroll',['x','y']]]) {
     result[key] = {};
