@@ -5,7 +5,7 @@ globalThis.TraceSelection = {
       const host = document.createElement('div'); this.host = host;
       host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;display:block!important';
       const root = host.attachShadow({ mode: 'open' });
-      root.innerHTML = `<style>:host{color-scheme:dark}.area{position:fixed;inset:0;cursor:crosshair;touch-action:none;background:#00000030;font:14px/1.5 system-ui;color:#fff}.help{position:absolute;top:18px;left:50%;transform:translateX(-50%);padding:10px 16px;background:#24262b;border-radius:8px;max-width:90vw}.box{position:absolute;border:2px solid #e12c45;background:#ffffff22;pointer-events:none;box-sizing:border-box}button{font:inherit;background:#d5d8e0;color:#17181b;border:0;border-radius:4px;padding:3px 8px;margin-left:10px;cursor:pointer}</style><section class="area" role="region" aria-label="框选截图区域"><div class="help">拖动选择截图区域。<button>取消 · Esc</button></div><div class="box" hidden></div></section>`;
+      root.innerHTML = `<style>:host{color-scheme:dark}.area{position:fixed;inset:0;cursor:crosshair;touch-action:none;background:#00000030;font:14px/1.5 system-ui;color:#fff}.help{position:absolute;top:18px;left:50%;transform:translateX(-50%);padding:10px 16px;background:#2b2b2e;border-radius:8px;max-width:90vw}.box{position:absolute;border:2px solid #e12c45;background:#ffffff22;pointer-events:none;box-sizing:border-box}button{font:inherit;background:#dedee2;color:#202022;border:0;border-radius:4px;padding:3px 8px;margin-left:10px;cursor:pointer}</style><section class="area" role="region" aria-label="框选截图区域"><div class="help">拖动选择截图区域。<button>取消 · Esc</button></div><div class="box" hidden></div></section>`;
       const area = root.querySelector('.area'), box = root.querySelector('.box'); let start;
       const cleanup = result => { document.removeEventListener('keydown', onKey, true); host.remove(); this.host = null; resolve(result); };
       const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cleanup(null); } };
@@ -22,11 +22,12 @@ globalThis.TraceSelection = {
 
 // 点选只保留公开定位属性，不读取表单值或整段页面 HTML。
 TraceSelection.pick = function () {
+  this.anchor = null;
   return new Promise(resolve => {
     const host = document.createElement('div'); host.id = 'test-trace-picker'; this.host = host;
     host.style.cssText='all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important';
     const root=host.attachShadow({mode:'open'});
-    root.innerHTML='<style>.surface{position:fixed;inset:0;pointer-events:auto;cursor:crosshair}.highlight{position:fixed;border:3px solid #e12c45;background:#e12c4514;box-sizing:border-box;pointer-events:none}.help{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#24262b;color:#fff;padding:12px 18px;border-radius:8px;font:14px/1.5 system-ui;pointer-events:auto}button{font:inherit;margin-left:12px;padding:5px 10px;cursor:pointer;background:#d5d8e0;color:#17181b;border:0;border-radius:6px}</style><div class="surface"></div><div class="highlight" hidden></div><div class="help">移动鼠标高亮，点击锁定。↑ 选择外层，↓ 返回内层。<button>取消 · Esc</button></div>';
+    root.innerHTML='<style>.surface{position:fixed;inset:0;pointer-events:auto;cursor:crosshair}.highlight{position:fixed;border:3px solid #e12c45;background:#e12c4514;box-sizing:border-box;pointer-events:none}.help{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#2b2b2e;color:#fff;padding:12px 18px;border-radius:8px;font:14px/1.5 system-ui;pointer-events:auto}button{font:inherit;margin-left:12px;padding:5px 10px;cursor:pointer;background:#dedee2;color:#202022;border:0;border-radius:7px}</style><div class="surface"></div><div class="highlight" hidden></div><div class="help">移动鼠标高亮，点击锁定。↑ 选择外层，↓ 返回内层。<button>取消 · Esc</button></div>';
     const box=root.querySelector('.highlight'); let selected, child, done=false;
     const own = event => event.composedPath().includes(root.querySelector('.help'));
     const stop = event => {event.preventDefault();event.stopImmediatePropagation();};
@@ -61,6 +62,8 @@ TraceSelection.pick = function () {
       const boundary=tag==='canvas'?'canvas（仅画布本身）':tag==='iframe'?'iframe（仅外层框架）':selected.getRootNode()!==document?'shadow（选择器限于影子树）':'dom';
       const name=sensitive?'[未采集输入原文]':TracePrivacy.text(selected.getAttribute('aria-label') || (selected.children.length===0?selected.textContent:'') || '',160);
       this.selectedElement=selected;
+      // 点击位置只用于摆放备注窗，不随元素定位信息保存或外传。
+      this.anchor = { x: event.clientX, y: event.clientY };
       cleanup({tag,role:selected.getAttribute('role')||'',name,selector:selector(selected),boundary,rect:{x:x/innerWidth,y:y/innerHeight,width:w/innerWidth,height:h/innerHeight},viewport:{width:innerWidth,height:innerHeight},scroll:{x:Math.max(0,scrollX),y:Math.max(0,scrollY)}});
     };
     const key = event => {if(event.key==='Escape'){stop(event);cleanup(null);}else if(event.key==='ArrowUp'&&selected?.parentElement){stop(event);child=selected;selected=selected.parentElement;draw();}else if(event.key==='ArrowDown'&&child){stop(event);selected=child;child=null;draw();}};

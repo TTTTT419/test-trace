@@ -321,6 +321,11 @@ test('页内小窗直接标记、控制和失败重试，截图不含小窗且�
     const markBounds = await panel.getByRole('button', { name: '页面截图', exact: true }).boundingBox();
     await panel.getByRole('button', { name: '页面截图', exact: true }).click();
     const comment = panel.getByRole('textbox', { name: '备注' }); await expect(comment).toBeVisible();
+    const composer = panel.getByRole('dialog', { name: '问题描述' });
+    await expect(composer).toBeVisible(); await expect(comment).toBeFocused();
+    const composerBounds = await composer.boundingBox();
+    expect(Math.abs(composerBounds.x + composerBounds.width / 2 - 600)).toBeLessThan(2);
+    expect(Math.abs(composerBounds.y + composerBounds.height / 2 - 425)).toBeLessThan(2);
     await expect(panel.getByRole('status')).toContainText('截图已保存');
     await comment.fill('在被测网页直接留下的观察（合成验证）');
     await target.screenshot({ path: path.join(dataDir, '被测网页标记评论.png') });
@@ -687,6 +692,14 @@ test('元素点选悬停高亮、锁定不点击网页并直接保存备注定�
     await pickClick('#save'); await expect(target.locator('h1')).toHaveText('合成客户流程');
     await expect(panel.getByRole('combobox')).toHaveCount(0);
     await expect(target.locator('#test-trace-selected')).toBeVisible();
+    const composer = panel.getByRole('dialog', { name: '问题描述' });
+    await expect(composer).toBeVisible();
+    await expect(composer.getByRole('textbox', { name: '备注' })).toBeFocused();
+    const clicked = await target.locator('#save').boundingBox(), near = await composer.boundingBox();
+    expect(near.x - (clicked.x + clicked.width / 2)).toBeGreaterThanOrEqual(8);
+    expect(near.x - (clicked.x + clicked.width / 2)).toBeLessThanOrEqual(20);
+    expect(near.y - (clicked.y + clicked.height / 2)).toBeGreaterThanOrEqual(8);
+    expect(near.y - (clicked.y + clicked.height / 2)).toBeLessThanOrEqual(20);
     const expectedRect=await target.locator('#save').boundingBox();const lockedRect=await target.locator('#test-trace-selected').boundingBox();
     for(const key of ['x','y','width','height'])expect(Math.abs(lockedRect[key]-expectedRect[key])).toBeLessThan(1);
     await target.screenshot({path:path.join(dataDir,'元素锁定高亮.png')});
@@ -715,6 +728,25 @@ test('元素点选悬停高亮、锁定不点击网页并直接保存备注定�
     await comment.fill('框架只记录外层');await panel.getByRole('button',{name:'保存备注',exact:true}).click();
     await expect.poll(()=>store.getSession(sid).issues.length).toBe(4);expect(store.getSession(sid).observations.at(-1).target.boundary).toContain('仅外层框架');
     await target.screenshot({path:path.join(dataDir,'点选保存.png')});
+    await target.setViewportSize({ width: 390, height: 700 });
+    await target.evaluate(() => { const b = document.createElement('button'); b.id = 'edge-target'; b.textContent = '边角按钮'; b.style.cssText = 'position:fixed;right:4px;bottom:4px'; document.body.append(b); });
+    await panel.getByRole('button', { name: '点选元素', exact: true }).click(); await pickClick('#edge-target');
+    await expect(comment).toBeFocused();
+    const edge = await composer.boundingBox();
+    expect(edge.x).toBeGreaterThanOrEqual(8); expect(edge.y).toBeGreaterThanOrEqual(8);
+    expect(edge.x + edge.width).toBeLessThanOrEqual(382); expect(edge.y + edge.height).toBeLessThanOrEqual(692);
+    await comment.fill('靠近边角的备注'); await target.screenshot({ path: path.join(dataDir, '点选备注-窄屏边角.png') });
+    await comment.evaluate(el => { el.style.height = '160px'; });
+    await expect.poll(async () => { const b = await composer.boundingBox(); return b.y + b.height; }).toBeLessThanOrEqual(692);
+    await target.setViewportSize({ width: 320, height: 480 });
+    await expect.poll(async () => { const b = await composer.boundingBox(); return b.y + b.height; }).toBeLessThanOrEqual(472);
+    const resized = await composer.boundingBox();
+    expect(resized.x).toBeGreaterThanOrEqual(8); expect(resized.x + resized.width).toBeLessThanOrEqual(312);
+    expect(resized.y).toBeGreaterThanOrEqual(8); expect(resized.y + resized.height).toBeLessThanOrEqual(472);
+    await expect(comment).toHaveValue('靠近边角的备注');
+    await target.keyboard.press('Control+Enter'); await expect(composer).toBeHidden();
+    await expect.poll(() => store.getSession(sid).issues.length).toBe(5);
+    expect(store.getSession(sid).observations.at(-1).target.selector).toBe('#edge-target');
   } finally { await context.close(); }
 });
 
